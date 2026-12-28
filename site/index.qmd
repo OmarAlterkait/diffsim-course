@@ -1,47 +1,97 @@
 ---
 title: Differentiable simulation
-subtitle: A hands-on course, from the first gradient to large simulations
+subtitle: A hands-on course in JAX, from the first gradient to large simulations
+toc: false
+description-meta: A free, hands-on course on differentiable simulation in JAX. Learn to get the right gradient of a simulation, check it, use it, and make it fast.
 ---
 
-A simulation takes parameters and tells you what happens. Often you want the opposite: you know what happened, and look for the parameters. If you can take the **derivative** of a simulation, it can tell you which way to go.
+[Start with chapter 1](01_what_is_it.ipynb){.btn .btn-primary} [Set up: Colab or your computer](setup.qmd){.btn .btn-outline-primary}
 
-This course shows how to do that, for all kinds of simulations. You need Python with NumPy, calculus and a little probability. You don't need to know JAX.
+A simulation tells you **what happens** for given settings. Often you need the opposite: you know what happened, or what *should* happen, and look for the settings. A differentiable simulation helps you find them. Besides the result, it tells you how the result changes with every setting, and so **which way to go**.
 
-**How to use it:** read a chapter here, then open its notebook and fill in the gaps. Each exercise checks itself, and has a hint and a full solution.
+```{=html}
+<figure class="idea">
+<svg viewBox="0 0 640 290" role="img" aria-label="Five throws of a ball. Each one lands closer to the target than the one before, and the last one hits it.">
+<path class="try" d="M30,180 L32,178 L49,164 L65,152 L80,143 L94,136 L107,131 L120,128 L132,127 L144,128 L155,131 L165,135 L175,142 L185,150 L194,160 L202,172 L210,185 L217,200 L224,216 L231,234 L237,253 L241,271"/>
+<path class="try" d="M30,180 L32,178 L51,160 L69,144 L86,131 L102,121 L117,112 L132,106 L145,102 L158,101 L170,101 L182,103 L193,107 L204,112 L214,120 L223,129 L232,140 L240,153 L248,167 L256,182 L263,199 L268,216"/>
+<path class="try" d="M30,180 L32,178 L53,157 L73,139 L91,124 L108,112 L124,102 L140,94 L154,89 L168,85 L181,84 L194,84 L205,87 L217,91 L227,97 L238,105 L247,115 L256,126 L265,139 L273,153 L281,169 L287,185"/>
+<path class="try" d="M30,180 L32,178 L56,154 L78,134 L98,117 L117,103 L135,91 L151,82 L167,74 L182,69 L196,66 L210,65 L223,66 L235,69 L247,74 L258,81 L268,89 L278,99 L288,111 L296,124 L305,139 L312,153"/>
+<path class="hit" d="M30,180 L33,177 L61,151 L87,129 L111,109 L133,93 L154,79 L174,68 L192,59 L210,52 L226,48 L242,45 L256,45 L271,46 L284,50 L297,55 L309,62 L320,71 L331,81 L341,93 L351,107 L359,120"/>
+<circle class="start" cx="30" cy="180" r="5"/>
+<circle class="goal" cx="360" cy="120" r="9"/>
+<text x="376" y="125">target</text>
+<text x="8" y="204">start</text>
+<text class="quiet" x="250" y="274">first try</text>
+<text class="step" x="450" y="60">1. simulate</text>
+<text class="step" x="450" y="92">2. compare with the target</text>
+<text class="step" x="450" y="124">3. ask for the gradient</text>
+<text class="step" x="450" y="156">4. improve, and repeat</text>
+</svg>
+<figcaption>Throwing a ball in the wind, from chapter 1. Each new throw follows the gradient of the simulation.</figcaption>
+</figure>
+```
 
-Each chapter first explains **the method** in general. Then it applies it to **one example**, which you complete yourself.
+The same idea is used to fit models to data, design lenses and wings, look into the ground with waves, and train neural networks together with physics. But many simulations contain random numbers, thresholds and solvers, and there a gradient can be silently wrong. This course is about **getting the right gradient, checking it, using it, and making it fast**.
 
-### Part 1: Foundations
-1. [What is differentiable simulation?](01_what_is_it.ipynb): functions, their derivatives, and what they are good for
-2. [Automatic differentiation](02_autodiff.ipynb): how a program is differentiated, and which functions it works for
-3. [JAX for simulation](03_jax.ipynb): four tools that turn a loop into a fast simulation
-4. [Is my gradient right?](04_checking.ipynb): check it before you trust it
+## Who it is for
 
-### Part 2: Making physics differentiable
-5. [Continuous randomness](05_continuous.ipynb): move the sample
-6. [The score function](06_score_function.ipynb): keep the runs, change their weights
-7. [Hard decisions](07_hard_decisions.ipynb): relaxation and straight-through gradients
-8. [Expected values](08_expected.ipynb): average instead of sampling
-9. [Moving edges](09_edges.ipynb): count what the edge sweeps over
-10. [Solvers](10_solvers.ipynb): differentiate the answer, not the iterations
+You write or use simulations, in any field. You know Python with NumPy, calculus and a little probability. You **don't** need to know JAX or machine learning.
 
-Summary: [Which method do I try?](which_method.qmd)
+## How it works
 
-### Part 3: Using gradients
-11. [Fitting](11_fitting.ipynb): follow the gradient to the parameters
-12. [Likelihoods](12_likelihoods.ipynb): let the noise choose the loss
-13. [Second-order methods](13_second_order.ipynb): use the curvature to take better steps
-14. [Uncertainty](14_uncertainty.ipynb): how well do the data know the answer?
+- Each chapter explains **one method in general**, then applies it to **one example**.
+- You fill in the key lines yourself. Every exercise **checks itself**, and has a hint and a full solution.
+- A chapter takes 30 to 60 minutes. Everything runs in the browser with [Colab](setup.qmd), or on a laptop. No GPU is needed.
 
-### Part 4: Sparsity and scale
-15. [Skip the empty parts](15_sparse.ipynb): compute only what matters, with fixed sizes
-16. [Uneven work](16_uneven.ipynb): don't wait for the slowest
-17. [Fit in memory](17_memory.ipynb): measure first, then recompute or split
-18. [More devices](18_devices.ipynb): split the runs, then combine the results
+## Where to start
 
+| You | Take |
+|---|---|
+| are new to all this | chapters 1 to 7, in order |
+| have a smooth simulation, and want to fit it to data | 1 to 4, then 11 to 14 |
+| know JAX, but your gradients are zero or wrong | 2, then 5 to 10, or [Which method do I try?](which_method.qmd) |
+| have a working gradient that is too slow or too large | 15 to 18 |
+
+## Chapters
+
+::::: {.parts}
+::: {.part}
+### 1. Foundations
+1. [What is differentiable simulation?](01_what_is_it.ipynb)
+2. [Automatic differentiation](02_autodiff.ipynb)
+3. [JAX for simulation](03_jax.ipynb)
+4. [Is my gradient right?](04_checking.ipynb)
+:::
+::: {.part}
+### 2. Making physics differentiable
+5. [Continuous randomness](05_continuous.ipynb)
+6. [The score function](06_score_function.ipynb)
+7. [Hard decisions](07_hard_decisions.ipynb)
+8. [Expected values](08_expected.ipynb)
+9. [Moving edges](09_edges.ipynb)
+10. [Solvers](10_solvers.ipynb)
+:::
+::: {.part}
+### 3. Using gradients
+11. [Fitting](11_fitting.ipynb)
+12. [Likelihoods](12_likelihoods.ipynb)
+13. [Second-order methods](13_second_order.ipynb)
+14. [Uncertainty](14_uncertainty.ipynb)
+:::
+::: {.part}
+### 4. Sparsity and scale
+15. [Skip the empty parts](15_sparse.ipynb)
+16. [Uneven work](16_uneven.ipynb)
+17. [Fit in memory](17_memory.ipynb)
+18. [More devices](18_devices.ipynb)
+:::
+::: {.part}
 ### Extended cases
-Optional, for when plain JAX isn't enough.
+19. [Uneven loops with tallymap](19_tallymap.ipynb)
+20. [Your own GPU kernel](20_kernels.ipynb)
+:::
+:::::
 
-19. [Uneven loops with tallymap](19_tallymap.ipynb): write one item, let a library do the rest
-20. [Your own GPU kernel](20_kernels.ipynb): call a kernel from JAX, and give it a derivative
+## Use it and improve it
 
+The text is free to share and adapt with credit (CC BY 4.0), and the code is under the MIT licence. If something is wrong or unclear, please [open an issue](https://github.com/OmarAlterkait/diffsim-course/issues).

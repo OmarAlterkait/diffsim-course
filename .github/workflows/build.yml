@@ -60,7 +60,7 @@ jobs:
           mkdir branch && tar -xf artifact.tar -C branch --strip-components=2 ./notebooks
           cd branch
           git init -q -b notebooks
-          git add -- *.ipynb
+          git add -- *.ipynb requirements.txt
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Notebooks from ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" notebooks
       - id: pages

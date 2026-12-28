@@ -16,14 +16,9 @@ Each chapter explains a method in general, then applies it to one example that y
 | 4. Sparsity and scale | sparse interactions, uneven work, memory, several devices |
 | Extended cases | uneven loops with `tallymap`, your own GPU kernel |
 
-## Run the notebooks on your computer
+## Run the notebooks
 
-Download a notebook from the website, then:
-
-```
-pip install jax matplotlib plotly jupyterlab
-jupyter lab
-```
+In Colab or on your own computer: see [Set up](https://omaralterkait.github.io/diffsim-course/setup.html).
 
 ## Build the course
 

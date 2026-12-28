@@ -1,0 +1,109 @@
+---
+title: Set up
+subtitle: In the browser, or on your own computer
+---
+
+Every chapter is a page to read here, and a notebook to work in. There are two ways to run the notebooks.
+
+| | Colab | Your computer |
+|---|---|---|
+| **You need** | a Google account | Python 3.12 or newer |
+| **Installation** | none | a few minutes, once |
+| **GPU** | free, with limits | if you have one |
+| **Your work is saved** | only if you save a copy | always |
+
+## In the browser: Colab
+
+1. Click **Open in Colab** at the top of any chapter.
+2. Choose **File → Save a copy in Drive**. Otherwise your answers are lost when you close the page.
+3. Run the cells from top to bottom with **Shift + Enter**. The first time, Colab warns that the notebook comes from GitHub. Choose *Run anyway*.
+
+JAX and everything else is already there. Chapters 19 and 20 install one more package by themselves.
+
+**GPU:** you don't need one. For chapters 16, 19 and 20 it is interesting to try: choose **Runtime → Change runtime type**, then a GPU.
+
+## On your computer
+
+**1. Get the notebooks.** [Download all notebooks](notebooks/diffsim-course.zip){.btn .btn-primary .btn-sm download="diffsim-course.zip"} Then unpack the file, and open a terminal in the new folder `diffsim-course`. If you prefer git:
+
+```bash
+git clone --branch notebooks https://github.com/OmarAlterkait/diffsim-course
+cd diffsim-course
+```
+
+**2. Install.** This makes a separate environment, so nothing else on your computer changes.
+
+::: {.panel-tabset}
+## Linux and macOS
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## Windows
+```powershell
+py -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+## conda
+```bash
+conda create -n diffsim python=3.12
+conda activate diffsim
+pip install -r requirements.txt
+```
+
+## uv
+```bash
+uv venv --seed --python 3.12
+source .venv/bin/activate
+uv pip install -r requirements.txt
+```
+:::
+
+**3. Start.**
+
+```bash
+jupyter lab
+```
+
+Open `01_what_is_it.ipynb`. Next time, only activate the environment and start Jupyter again. In VS Code, open the folder and choose `.venv` as the kernel.
+
+**With an NVIDIA GPU** on Linux, also run `pip install "jax[cuda13]<0.12"`. On Windows, JAX uses the GPU only inside WSL2. The [JAX installation page](https://docs.jax.dev/en/latest/installation.html) has the details for other hardware.
+
+## Does it work?
+
+Run this in a new cell:
+
+```python
+import jax
+print(jax.__version__, jax.devices())
+print(jax.grad(lambda x: x ** 2)(3.0))
+```
+
+You should see the version, a CPU or GPU device, and `6.0`.
+
+## How the exercises work
+
+Where you see `...   # fill in`, replace the dots with your code. Then run the cell below it, which checks your answer:
+
+```text
+✓ loss of the first try
+```
+
+If it isn't right yet, it tells you what it expected. Below each check there is a hint and the full solution. Later cells often use your answer, so finish an exercise before you go on.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `not filled in yet`, or an error that mentions `Ellipsis` | there are still dots `...` in an exercise above |
+| `NameError: name '...' is not defined` | an earlier cell was not run. Choose *Run all above*, or start again from the top |
+| `ModuleNotFoundError: No module named 'jax'` | the notebook uses another Python. Choose the kernel of your new environment |
+| `No matching distribution found for jax` | your Python is too old. The course needs 3.12 or newer |
+| a message that no GPU was found | not a problem, JAX uses the CPU |
+| chapter 18 finds only 1 device | JAX was already running. Restart the kernel, and run it from the top |
+
+Anything else? Please [open an issue](https://github.com/OmarAlterkait/diffsim-course/issues), with the error message.

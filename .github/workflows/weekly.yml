@@ -1,0 +1,49 @@
+name: Check Colab and new versions
+# The course is built with fixed versions. This runs every chapter with what readers get today.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chapters:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Colab, python: "3.13"}
+          - {name: newest, python: "3.12"}
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the versions that Colab has
+        if: matrix.name == 'Colab'
+        run: |
+          curl -sSf https://raw.githubusercontent.com/googlecolab/backend-info/main/pip-freeze.txt |
+            grep -E "^(jax|jaxlib|numpy|scipy|matplotlib|plotly|ipykernel|nbformat|nbclient|PyYAML|ml_dtypes|opt_einsum)==" > colab.txt
+          cat colab.txt
+          pip install -r colab.txt
+      - name: Install the newest versions
+        if: matrix.name == 'newest'
+        run: pip install -r site/notebook-requirements.txt nbclient nbformat pyyaml
+      - name: Run every chapter, with solutions and figures
+        env:
+          JAX_PLATFORMS: cpu
+        run: |
+          mkdir runs
+          python - <<'EOF'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "tools")
+          import build
+          for chapter in sorted((build.ROOT / "chapters").glob("[0-9]*.py")):
+              build.make(chapter, Path("runs"))
+          EOF

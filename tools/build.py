@@ -14,7 +14,7 @@ A chapter is a Python file, cut into cells by lines that start with "# %%":
     # %% answer TITLE      folded text
     # %% deeper TITLE      folded text
 """
-import argparse, copy, hashlib, linecache, os, re, shutil, subprocess, sys
+import argparse, copy, hashlib, inspect, linecache, os, re, shutil, subprocess, sys, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -179,7 +179,7 @@ def execute(cells):
 def make(chapter, cache):
     """Test and run one chapter, unless this very text has been run before."""
     info, cells = read(chapter)
-    text = chapter.read_text() + (ROOT / "chapters/_setup.py").read_text() + Path(__file__).read_text()
+    text = chapter.read_text() + (ROOT / "chapters/_setup.py").read_text() + "".join(map(inspect.getsource, (read, split_gap, test, execute)))
     done = cache / f"{chapter.stem}-{hashlib.sha1(text.encode()).hexdigest()[:12]}.ipynb"
     if not done.exists():
         subprocess.run([sys.executable, __file__, str(cache), "--test", chapter.name], check=True)
@@ -215,10 +215,16 @@ def main():
         if repo:
             links = (f"[Open in Colab](https://colab.research.google.com/github/{repo}/blob/notebooks/{name})"
                      "{.btn .btn-primary} " + links.replace("btn-primary", "btn-outline-primary"))
-        info["links"] = links
+        info["links"] = links + " [Set up](setup.qmd){.btn .btn-link}"
         nbformat.write(notebook(info, cells, web=False), source / "notebooks" / name)
         nbformat.write(notebook(info, cells, web=True, run=run), source / name)
         listed.append((info["part"], name))
+    (source / "notebook-requirements.txt").rename(source / "notebooks/requirements.txt")
+    with zipfile.ZipFile(source / "notebooks/diffsim-course.zip", "w", zipfile.ZIP_DEFLATED) as pack:
+        for file in sorted((source / "notebooks").iterdir()):
+            if file.suffix == ".zip":
+                continue
+            pack.write(file, f"diffsim-course/{file.name}")
     book = settings["book"]["chapters"]
     for part in dict.fromkeys(p for p, _ in listed):
         pages = [n for p, n in listed if p == part]

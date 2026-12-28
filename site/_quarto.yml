@@ -5,16 +5,26 @@ project:
   resources: [notebooks]
 book:
   title: Differentiable simulation
-  chapters: [index.qmd]
+  chapters:
+    - href: index.qmd
+      text: Introduction
+    - setup.qmd
   search: true
   repo-url: https://github.com/OmarAlterkait/diffsim-course
   site-url: https://omaralterkait.github.io/diffsim-course/
   page-navigation: true
+  open-graph: true
+  page-footer:
+    left: Text CC BY 4.0, code MIT
+    right: "[Report a problem](https://github.com/OmarAlterkait/diffsim-course/issues)"
 execute:
   enabled: false
 format:
   html:
-    theme: [cosmo, style.scss]
+    theme:
+      light: [cosmo, style.scss]
+      dark: [cosmo, style.scss, dark.scss]
+    respect-user-color-scheme: true
     toc: true
     toc-title: On this page
     number-sections: false

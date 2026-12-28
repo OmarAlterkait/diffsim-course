@@ -1,0 +1,28 @@
+/*-- scss:defaults --*/
+$primary: #6aaeff;
+$body-bg: #16181c;
+$body-color: #e4e6ea;
+$link-color: #7db8ff;
+$code-bg: #1f2329;
+$code-block-bg: #1f2329;
+$code-block-border-left: false;
+$code-color: #d9a7ff;
+$border-color: #363b44;
+$table-border-color: #363b44;
+$navbar-bg: #1b1e23;
+$sidebar-bg: #16181c;
+$footer-bg: #16181c;
+$btn-code-copy-color: #9aa1ac;
+$course-quiet: #a5abb5;
+$course-output: #c3c8d0;
+$course-exercise: #33261c;
+$course-card: #1d2025;
+
+/*-- scss:rules --*/
+div.sourceCode, div.code-with-filename, .cell-code { border-color: #2c313a !important; }
+.btn-primary { color: #10151c; }
+/* figures: turn light into dark, keep the hues, and let the page show through the background */
+.cell-output-display img, .cell-output-display .js-plotly-plot {
+  filter: invert(1) hue-rotate(180deg) brightness(1.12);
+  mix-blend-mode: screen;
+}
