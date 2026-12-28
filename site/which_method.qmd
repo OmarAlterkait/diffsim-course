@@ -1,0 +1,35 @@
+---
+title: Which method do I try?
+subtitle: Part 2 on one page
+---
+
+Start at the top and take the first line that fits.
+
+| Your situation | Try | Chapter |
+|---|---|---|
+| You know the chances and can compute the average, at least for some of the choices | **Average** instead of sampling | [8](08_expected.ipynb) |
+| A continuous random number depends on the parameter | **Move the sample** | [5](05_continuous.ipynb) |
+| The parameter moves a border | **Stretch the points** with it, or add the **edge** | [9](09_edges.ipynb) |
+| A loop runs until nothing changes | Differentiate the **answer**, not the iterations | [10](10_solvers.ipynb) |
+| The parameter changes how likely something is, and you know the chances | **Score function**, with a baseline | [6](06_score_function.ipynb) |
+| A hard decision, and you want to fit something | **Straight-through** | [7](07_hard_decisions.ipynb) |
+| A hard decision, and the loss is hard to follow | **Relaxation** | [7](07_hard_decisions.ipynb) |
+
+A simulation often needs several of them. Use a different one for each random choice, and check the whole.
+
+## Before you believe the result
+
+1. Compare with a finite difference that uses **the same random numbers** ([chapter 4](04_checking.ipynb)).
+2. Look at the noise. Does the error bar shrink with more runs?
+3. If the method has a temperature, change it by a factor of 3. Does the answer move?
+
+## If something looks wrong
+
+| What you see | Look at |
+|---|---|
+| The gradient is exactly zero | a hard decision, a whole number, or a table lookup: [5](05_continuous.ipynb), [7](07_hard_decisions.ipynb), [6](06_score_function.ipynb) |
+| It is close, but never quite right | a missing edge ([9](09_edges.ipynb)), a temperature ([7](07_hard_decisions.ipynb)), a function of a noisy average ([8](08_expected.ipynb)) |
+| It is different each time | too few runs ([4](04_checking.ipynb)), or a method with much noise ([6](06_score_function.ipynb)) |
+| It is huge | a long chain of sharp decisions ([7](07_hard_decisions.ipynb)), or chaos ([10](10_solvers.ipynb)) |
+| It is `nan` | a masked square root or division ([15](15_sparse.ipynb)) |
+| JAX refuses | a `while_loop` in reverse mode ([10](10_solvers.ipynb), [16](16_uneven.ipynb)) |

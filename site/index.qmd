@@ -1,0 +1,47 @@
+---
+title: Differentiable simulation
+subtitle: A hands-on course, from the first gradient to large simulations
+---
+
+A simulation takes parameters and tells you what happens. Often you want the opposite: you know what happened, and look for the parameters. If you can take the **derivative** of a simulation, it can tell you which way to go.
+
+This course shows how to do that, for all kinds of simulations. You need Python with NumPy, calculus and a little probability. You don't need to know JAX.
+
+**How to use it:** read a chapter here, then open its notebook and fill in the gaps. Each exercise checks itself, and has a hint and a full solution.
+
+Each chapter first explains **the method** in general. Then it applies it to **one example**, which you complete yourself.
+
+### Part 1: Foundations
+1. [What is differentiable simulation?](01_what_is_it.ipynb): functions, their derivatives, and what they are good for
+2. [Automatic differentiation](02_autodiff.ipynb): how a program is differentiated, and which functions it works for
+3. [JAX for simulation](03_jax.ipynb): four tools that turn a loop into a fast simulation
+4. [Is my gradient right?](04_checking.ipynb): check it before you trust it
+
+### Part 2: Making physics differentiable
+5. [Continuous randomness](05_continuous.ipynb): move the sample
+6. [The score function](06_score_function.ipynb): keep the runs, change their weights
+7. [Hard decisions](07_hard_decisions.ipynb): relaxation and straight-through gradients
+8. [Expected values](08_expected.ipynb): average instead of sampling
+9. [Moving edges](09_edges.ipynb): count what the edge sweeps over
+10. [Solvers](10_solvers.ipynb): differentiate the answer, not the iterations
+
+Summary: [Which method do I try?](which_method.qmd)
+
+### Part 3: Using gradients
+11. [Fitting](11_fitting.ipynb): follow the gradient to the parameters
+12. [Likelihoods](12_likelihoods.ipynb): let the noise choose the loss
+13. [Second-order methods](13_second_order.ipynb): use the curvature to take better steps
+14. [Uncertainty](14_uncertainty.ipynb): how well do the data know the answer?
+
+### Part 4: Sparsity and scale
+15. [Skip the empty parts](15_sparse.ipynb): compute only what matters, with fixed sizes
+16. [Uneven work](16_uneven.ipynb): don't wait for the slowest
+17. [Fit in memory](17_memory.ipynb): measure first, then recompute or split
+18. [More devices](18_devices.ipynb): split the runs, then combine the results
+
+### Extended cases
+Optional, for when plain JAX isn't enough.
+
+19. [Uneven loops with tallymap](19_tallymap.ipynb): write one item, let a library do the rest
+20. [Your own GPU kernel](20_kernels.ipynb): call a kernel from JAX, and give it a derivative
+

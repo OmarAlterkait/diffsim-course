@@ -1,0 +1,27 @@
+# Turns on the Colab buttons, which open the notebooks branch of this repository.
+course-repo: OmarAlterkait/diffsim-course
+project:
+  type: book
+  resources: [notebooks]
+book:
+  title: Differentiable simulation
+  chapters: [index.qmd]
+  search: true
+  repo-url: https://github.com/OmarAlterkait/diffsim-course
+  site-url: https://omaralterkait.github.io/diffsim-course/
+  page-navigation: true
+execute:
+  enabled: false
+format:
+  html:
+    theme: [cosmo, style.scss]
+    toc: true
+    toc-title: On this page
+    number-sections: false
+    code-copy: true
+    code-overflow: wrap
+    html-math-method: katex
+    callout-icon: false
+    fig-align: left
+    grid:
+      body-width: 920px

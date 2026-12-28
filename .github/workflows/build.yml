@@ -1,0 +1,67 @@
+name: Build the course
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: quarto-dev/quarto-actions/setup@v2
+        with:
+          version: 1.11.10
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v6            # chapters that didn't change are not run again
+        with:
+          path: build/cache
+          key: chapters-${{ hashFiles('requirements.txt') }}-${{ hashFiles('chapters/**', 'tools/build.py') }}
+          restore-keys: chapters-${{ hashFiles('requirements.txt') }}-
+      - run: python tools/build.py build
+        env:
+          JAX_PLATFORMS: cpu
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write                     # the notebooks branch
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+      - name: Update the notebooks branch, which Colab reads
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir branch && tar -xf artifact.tar -C branch --strip-components=2 ./notebooks
+          cd branch
+          git init -q -b notebooks
+          git add -- *.ipynb
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Notebooks from ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" notebooks
+      - id: pages
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,23 @@
+/*-- scss:defaults --*/
+$primary: #1f66b8;
+$body-color: #191919;
+$font-size-root: 17px;
+$code-bg: #f6f7f9;
+
+/*-- scss:rules --*/
+.facts { color: #555; margin-bottom: 1rem; }
+.exercise {
+  background: #fff4ec;
+  border-radius: 6px;
+  padding: 1rem 1.2rem .3rem;
+  margin: 1.5rem 0 1rem;
+}
+.cell-output pre { background: none; padding-left: .8rem; color: #444; }
+#quarto-document-content h2 { margin-top: 2.4rem; border: 0; }
+.katex-display { overflow-x: auto; overflow-y: hidden; padding: .3rem 0; }
+
+/* long code lines fit on one line */
+pre.sourceCode code, .cell-output pre code { font-size: 0.92em; }
+
+/* wide tables scroll on phones */
+@media (max-width: 600px) { main table { display: block; overflow-x: auto; } }

@@ -1,0 +1,11 @@
+jax==0.11.1
+numpy==2.5.5
+scipy==1.18.1
+matplotlib==3.11.2
+plotly==7.3.0
+nbformat==5.11.1
+nbclient==0.11.0
+ipykernel==7.4.0
+pyyaml==6.0.5
+warp-lang==1.20.1
+tallymap @ git+https://github.com/OmarAlterkait/tallymap@v0.9.7
