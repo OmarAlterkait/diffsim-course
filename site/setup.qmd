@@ -31,6 +31,8 @@ git clone --branch notebooks https://github.com/OmarAlterkait/diffsim-course
 cd diffsim-course
 ```
 
+To get a newer version later, download or clone the course again into a new folder. `git pull` does not work, because the branch is replaced with every update.
+
 **2. Install the packages.** The commands create a separate environment, so that other software on your computer is not affected.
 
 ::: {.panel-tabset}
@@ -48,6 +50,8 @@ py -m venv .venv
 pip install -r requirements.txt
 ```
 
+If PowerShell reports that running scripts is disabled, first run `Set-ExecutionPolicy -Scope Process RemoteSigned`, then activate again.
+
 ## conda
 ```bash
 conda create -n diffsim python=3.12
@@ -61,6 +65,8 @@ uv venv --seed --python 3.12
 source .venv/bin/activate
 uv pip install -r requirements.txt
 ```
+
+On Windows, activate with `.venv\Scripts\activate`.
 :::
 
 **3. Start Jupyter.**
@@ -93,17 +99,17 @@ In each exercise, replace the dots in the lines marked `...   # fill in` with yo
 ✓ loss of the first try
 ```
 
-If the answer is not yet correct, the check reports the expected value. Below each check you find a hint and the full solution. Later cells often use your answer, so complete an exercise before you continue.
+If the answer is not yet correct, the check reports the expected value. Below each check you find a hint and the full solution. Later cells often use your answer, so complete an exercise before you continue. *Run all* stops at the first exercise that is not solved, which is intended.
 
 ## Common problems
 
 | Message | What to do |
 |---|---|
 | `not filled in yet`, or an error that mentions `Ellipsis` | there are still dots `...` in an exercise above |
-| `NameError: name '...' is not defined` | an earlier cell was not run. Choose *Run all above*, or start again from the top |
+| `NameError: name '...' is not defined` | an earlier cell was not run, or Colab has disconnected and lost all variables. Choose **Runtime → Run before** in Colab, or **Run → Run All Above Selected Cell** in Jupyter |
 | `ModuleNotFoundError: No module named 'jax'` | the notebook uses another Python. Choose the kernel of your new environment |
-| `No matching distribution found for jax` | your Python is too old. The course needs 3.12 or newer |
+| `No matching distribution found for jax` | your Python is too old (the course needs 3.12 or newer), or JAX does not support your computer (Macs with an Intel processor, Windows on ARM). In the second case, use Colab |
 | a message that no GPU was found | no action is needed, since JAX uses the CPU |
-| chapter 18 finds only 1 device | JAX was already running. Restart the kernel, and run it from the top |
+| `jax_num_cpu_devices config should be updated before ...` in chapter 18 | JAX was already running. Restart the kernel, and run it from the top |
 
 For any other problem, please [open an issue](https://github.com/OmarAlterkait/diffsim-course/issues) and include the error message.

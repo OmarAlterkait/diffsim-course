@@ -18,7 +18,7 @@ try:
     import warp as wp
 except ImportError:
     import subprocess, sys
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "warp-lang"], check=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "warp-lang==1.20.1"], check=True)
     import warp as wp
 
 wp.config.log_level = wp.LOG_ERROR              # no start-up messages
@@ -102,7 +102,7 @@ check("the intensity agrees with the number of steps", some_light, np.exp(-0.01 
 check("the average number of steps is close to 100", some_steps.mean(), 100, tol=0.15)
 
 # %% hint
-# The value of the absorption coefficient is `absorption[0]`.
+# The value of the absorption coefficient is `absorption[0]`. Warp does not mix integers and floating-point numbers, so convert `n` with `float(n)`.
 
 # %% [markdown]
 # ## Calling the kernel from JAX

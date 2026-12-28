@@ -46,7 +46,7 @@ devices = jax.devices("cpu")
 jax.config.update("jax_default_device", devices[0])
 print(len(devices), "devices")
 
-# %% answer If the output shows only one device
+# %% answer If this cell raises a RuntimeError
 # The setting has an effect only before the first computation. Restart the notebook and run the cells from the top.
 
 # %% [markdown]

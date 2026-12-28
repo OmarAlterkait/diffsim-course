@@ -16,6 +16,7 @@ jobs:
         include:
           - {name: Colab, python: "3.13"}
           - {name: newest, python: "3.12"}
+          - {name: next JAX, python: "3.12"}        # chapter 19 is known to fail with JAX 0.12
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -34,6 +35,9 @@ jobs:
       - name: Install the newest versions
         if: matrix.name == 'newest'
         run: pip install -r site/notebook-requirements.txt nbclient nbformat pyyaml
+      - name: Install the newest JAX, also if the course does not support it yet
+        if: matrix.name == 'next JAX'
+        run: pip install jax numpy scipy matplotlib plotly ipykernel nbclient nbformat pyyaml
       - name: Run every chapter, with solutions and figures
         env:
           JAX_PLATFORMS: cpu
@@ -44,6 +48,12 @@ jobs:
           from pathlib import Path
           sys.path.insert(0, "tools")
           import build
+          failed = []
           for chapter in sorted((build.ROOT / "chapters").glob("[0-9]*.py")):
-              build.make(chapter, Path("runs"))
+              try:
+                  build.make(chapter, Path("runs"))
+              except Exception as error:
+                  failed.append(chapter.stem)
+                  print(chapter.stem, "FAILED:", str(error)[-3000:])
+          sys.exit(f"failed: {failed}" if failed else 0)
           EOF

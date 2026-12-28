@@ -31,8 +31,11 @@ format:
     number-sections: false
     code-copy: true
     code-overflow: wrap
-    html-math-method: katex
+    html-math-method:
+      method: katex
+      url: "https://cdn.jsdelivr.net/npm/katex@0.19.4/dist/"
     callout-icon: false
+    include-after-body: reader.html
     fig-align: left
     grid:
       body-width: 920px

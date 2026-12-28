@@ -20,12 +20,20 @@ try:
     import tallymap as tm
 except ImportError:
     import subprocess, sys
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "git+https://github.com/OmarAlterkait/tallymap@v0.9.7"], check=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "https://github.com/OmarAlterkait/tallymap/archive/refs/tags/v0.9.7.zip"], check=True)
     import tallymap as tm
+
+import shutil, sys
+# the compiled programs need Linux and a C++ compiler; elsewhere use ordinary JAX operations
+compiled = sys.platform == "linux" and (shutil.which("g++") or shutil.which("c++"))
+backend = {} if compiled else {"backend": "xla"}
+if tuple(map(int, jax.__version__.split(".")[:2])) >= (0, 12):
+    print(f"This is JAX {jax.__version__}. The gradient check of Exercise 2 will fail with a TypeError, even if your answer is right.")
+    print("To avoid this, run  %pip install 'jax<0.12'  in a new cell and restart the session.")
 
 # %% [markdown]
 # ::: warning
-# At the time of writing (version 0.9.7), reverse mode in `tallymap` requires a version of JAX below 0.12. With newer versions, the simulation itself runs but `jax.grad` fails with an error message. The library also needs a C++ compiler for its compiled programs. If none is available, pass `backend="xla"` to `tm.vmap`, which uses ordinary JAX operations and is slower.
+# At the time of writing (version 0.9.7), reverse mode in `tallymap` requires a version of JAX below 0.12. With newer versions, the simulation itself runs but `jax.grad` fails with an error message. Its compiled programs need Linux and a C++ compiler. On other systems, this notebook uses `backend="xla"`, which consists of ordinary JAX operations and is slower.
 # :::
 #
 # ## Monte Carlo transport
@@ -85,6 +93,7 @@ photons = tm.vmap(
     outputs={"absorbed": tm.Sum((2 * EDGE + 1,)), "escaped": tm.Sum((1,))},
     in_axes=(0, None),  # one key for each photon, the same absorption for all
     max_steps=5000,                              # upper limit for the length of a path
+    **backend,
 )
 
 # %% check

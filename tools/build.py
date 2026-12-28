@@ -129,6 +129,8 @@ def notebook(info, cells, web, run=None):
     for kind, title, body in cells:
         if kind not in ("hint", "check"):
             close()
+        if not web and kind in TEXT:                            # a copy in Google Drive has no neighbours
+            body = re.sub(r"\]\((\d\d_\w+)\.ipynb\)", rf"]({info['site']}\1.html)", body)
         if kind == "[markdown]":
             text(exercise_box(body, web))
         elif kind == "hint":
@@ -228,6 +230,7 @@ def main():
         if repo:
             links = (f"[Open in Colab](https://colab.research.google.com/github/{repo}/blob/notebooks/{name})"
                      "{.btn .btn-primary} " + links.replace("btn-primary", "btn-outline-primary"))
+        info["site"] = settings["book"]["site-url"]
         info["links"] = links + " [Set up](setup.qmd){.btn .btn-link}"
         nbformat.write(notebook(info, cells, web=False), source / "notebooks" / name)
         nbformat.write(notebook(info, cells, web=True, run=run), source / name)

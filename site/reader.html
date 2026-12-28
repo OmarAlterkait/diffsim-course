@@ -1,0 +1,11 @@
+<!-- added at the end of every page -->
+<script>
+// Hints and solutions: reachable with Tab, opened with Enter or Space.
+for (const h of document.querySelectorAll('.callout-header[data-bs-toggle="collapse"]')) {
+  h.tabIndex = 0; h.setAttribute("role", "button");
+  h.setAttribute("aria-label", h.innerText.trim());
+  h.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); h.click(); } });
+}
+</script>
+<noscript><style>.callout-collapse.collapse { display: block !important; }</style></noscript>
+<style>@media print { .callout-collapse.collapse { display: block !important; } }</style>
