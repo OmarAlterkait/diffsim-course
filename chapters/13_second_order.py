@@ -1,72 +1,70 @@
 # title: Second-order methods
 # number: 13
-# summary: Use the curvature to take better steps
+# summary: Using the curvature of the loss to choose the step
 # time: 45 minutes
 # needs: chapter 12
 # hardware: CPU
 # part: Using gradients
 
 # %% [markdown]
-# The gradient tells you which way is downhill, but not **how far** to go. That is why Adam needs a learning rate and hundreds of steps.
+# The gradient gives the direction in which the loss decreases fastest, but it does not say how far away the minimum is. For this reason gradient descent and Adam need a learning rate, and usually hundreds of steps. The second derivatives describe how the gradient changes from place to place, and from this we can estimate where it vanishes.
 #
-# The second derivative knows more: it tells you how the slope changes, and so where the bottom is. With it, a fit often needs only a handful of steps. For simulations with few parameters this is usually the best choice.
+# Methods that use this information often converge in fewer than ten steps, provided that the loss is smooth and free of statistical noise. This chapter introduces Newton's method, shows how it can fail far from the minimum, and derives the Gauss-Newton method, which avoids this problem for fits to data and needs only first derivatives of the simulation.
 
 # %% setup
 
 # %% [markdown]
-# ## The method
+# ## Newton's method
 #
-# Close to a point $\theta$, every smooth function looks like a parabola. This is the Taylor expansion up to second order, for a small step $s$:
-#
-# $$
-# L(\theta + s) \approx L(\theta) + g^T s + \tfrac{1}{2}\,s^T H s.
-# $$
-#
-# - $g = \nabla L$ is the **gradient**: one slope per parameter.
-# - $H$ is the **Hessian**, the matrix of all second derivatives, $H_{ij} = \partial^2 L / \partial\theta_i \partial\theta_j$. It says how the slopes change.
-#
-# A parabola has its lowest point where its slope $g + H s$ is zero. So the best step is
+# Close to a point $\theta$, we can approximate a smooth loss by its Taylor expansion up to second order. For a small step $\Delta\theta$,
 #
 # $$
-# s = -H^{-1} g.
+# L(\theta + \Delta\theta) \approx L(\theta) + \nabla L^\top \Delta\theta + \tfrac{1}{2}\,\Delta\theta^\top H\,\Delta\theta,
+# \qquad H_{jk} = \frac{\partial^2 L}{\partial\theta_j\,\partial\theta_k}.
 # $$
 #
-# This is **Newton's method**. Compare it with the general form in chapter 11: the matrix $P$ is now $H^{-1}$. In every direction, the step is divided by the curvature. So a bad condition number no longer matters, and we need no learning rate.
+# The matrix $H$ of second derivatives is called the **Hessian**. Its eigenvalues are the curvatures of the loss along its eigenvectors. If all of them are positive, $H$ is called *positive definite*, and the approximation is a parabola that opens upwards in every direction. Its minimum is the point at which its gradient $\nabla L + H\,\Delta\theta$ vanishes, which gives the step
 #
-# **How to get second derivatives.** A gradient is a program too, so we can differentiate it again. For $n$ parameters:
+# $$
+# \Delta\theta = -H^{-1}\,\nabla L.
+# $$
 #
-# | What | In JAX | Cost, in gradients |
-# |---|---|---|
-# | the whole matrix $H$ | `jax.hessian(L)` | about $n$ |
-# | only the product $H v$ | `jvp` of `grad(L)` | about 2 |
+# **Newton's method** repeats this step until the parameters no longer change. In the notation of chapter 11, the preconditioner is $P = H^{-1}$ and the learning rate is 1. The gradient is divided by the curvature in each direction, so if the loss is exactly quadratic, a single step leads to the minimum, whatever the condition number.
 #
-# **What can go wrong.** The parabola is only an approximation, so the step may be too long. And where the curvature is negative, the parabola has a highest point instead of a lowest one. Practical methods protect themselves against both.
+# Two things can go wrong far from the minimum. If the loss is not close to quadratic, the step can be too long and even increase the loss. If one of the eigenvalues of $H$ is negative, the approximation has no minimum, and in the corresponding direction the step leads to its maximum.
 #
-# ## Jump to the bottom
+# ## Second derivatives in JAX
 #
-# This is what a step looks like for a single parameter:
+# Since the gradient is computed by a program, we can differentiate it again. The function `jax.hessian(L)` returns the full matrix. It applies forward mode to the gradient once for each of the $n$ parameters, so its cost is proportional to $n$.
+#
+# Often only the product $H u$ with a given vector $u$ is needed. This is the directional derivative of the gradient along $u$, and one forward-mode pass through `jax.grad(L)` computes it, at a small multiple of the cost of a gradient.
+#
+# ## A Newton step in one dimension
+#
+# Figure 13.1 shows a single step for the function $L(x) = x^2 + \tfrac{1}{2}e^x$.
 
-# %% figure
+# %% figure One step of Newton's method. The dashed parabola has the same value, slope and curvature as the loss at the starting point, and its minimum determines the next point.
 f = lambda x: x ** 2 + 0.5 * jnp.exp(x)
 x0 = 2.0
-g, H = jax.grad(f)(x0), jax.grad(jax.grad(f))(x0)
+slope, second = jax.grad(f)(x0), jax.grad(jax.grad(f))(x0)
+x1 = x0 - slope / second
 xs = jnp.linspace(-1.8, 2.7, 200)
-x1 = x0 - g / H
 fig, ax = plt.subplots()
 ax.plot(xs, f(xs), color=INK, label="loss")
-ax.plot(xs, f(x0) + g * (xs - x0) + H / 2 * (xs - x0) ** 2, color=BLUE, ls="--", label="parabola with the same slope and curvature")
+ax.plot(xs, f(x0) + slope * (xs - x0) + second / 2 * (xs - x0) ** 2, color=BLUE, ls="--", label="quadratic approximation")
 ax.plot([x0, x1], [f(x0), f(x1)], "o", color=ORANGE)
+ax.plot([x1, x1], [f(x1), f(x0) + slope * (x1 - x0) + second / 2 * (x1 - x0) ** 2], color=ORANGE, ls=":", lw=1.4)
 ax.annotate("start", (x0, f(x0)), (8, -8), textcoords="offset points", color=INK)
-ax.annotate("one step later", (x1, f(x1)), (-10, -18), textcoords="offset points", color=INK)
+ax.annotate("after one step", (x1, f(x1)), (-10, -18), textcoords="offset points", color=INK)
 ax.set(xlabel="parameter", ylabel="loss", ylim=(-0.5, 11))
 ax.legend(loc="upper center")
 plt.show()
 
 # %% [markdown]
-# After one step we are much closer, but not yet there, because the loss isn't exactly a parabola. So we repeat.
+# The new point is much closer to the minimum but does not reach it, because the loss is not exactly a parabola. The approximation improves as we approach the minimum. In the final phase, each step roughly squares the relative error, so the number of correct digits doubles.
 #
-# ::: exercise Exercise 1: a Newton step
-# Use `jnp.linalg.solve(H, g)`, which computes $H^{-1} g$ without inverting the matrix.
+# ::: exercise Exercise 1: A Newton step
+# Complete the function so that it returns the parameters after one step. Do not invert the matrix. The function `jnp.linalg.solve(H, g)` computes $H^{-1} g$ directly, which is faster and more accurate.
 # :::
 
 # %% exercise
@@ -79,45 +77,55 @@ def newton_step(loss, x):
     # END
 
 # %% check
-valley = lambda x: (x[0] - 1) ** 2 + 100 * (x[1] - x[0]) ** 2
-check("one step solves a quadratic problem", newton_step(valley, jnp.array([5.0, -3.0])), [1.0, 1.0], tol=0.01)
+quadratic = lambda x: (x[0] - 1) ** 2 + 100 * (x[1] - x[0]) ** 2
+check("one step solves a quadratic problem", newton_step(quadratic, jnp.array([5.0, -3.0])), [1.0, 1.0], tol=0.01)
 
 # %% hint
-# Take the step from the formula: minus the solution, added to `x`.
+# The solution of the linear system gives $H^{-1}\,\nabla L$. Pay attention to the sign of the step.
 
 # %% [markdown]
-# The check used a long, narrow valley, which is torture for gradient descent. Newton's method needs a single step, because the Hessian knows the shape of the valley. For the same reason, it doesn't matter how the parameters are scaled.
+# The condition number of this function is about 400, for which gradient descent would need hundreds of steps. A rescaling of the parameters, or any other linear change of variables, has no effect on Newton's method.
 #
-# ## Example: the epidemic
+# ## Example: fitting the epidemic
 #
-# Now the fit from chapter 12, with the Poisson loss and the logarithms of `spread`, `recovery` and `start`.
+# We fit the SIR model of chapter 11 again, using the Poisson likelihood of chapter 12. The variables are the logarithms of the transmission rate $\beta$, the recovery rate $\gamma$ and the initial number of infected people $I_0$, and from now on `new_cases` takes these logarithms as its argument.
+#
+# The loss is written in a slightly different form,
+#
+# $$
+# L = \sum_i \left(\mu_i - n_i + n_i \log\frac{n_i}{\mu_i}\right),
+# $$
+#
+# which differs from the previous one only by terms that do not depend on the parameters, and is zero if the model reproduces the data exactly. Each term is approximately equal to $(n_i - \mu_i)^2 / 2\mu_i$, which has the expectation $\tfrac12$ if the model is correct. A good fit to 80 points therefore has a loss of about 40, with a standard deviation of about 6.
 
 # %%
-PEOPLE, DAYS = 10_000, 80
+POPULATION, DAYS = 10_000, 80
 
 
 def new_cases(logs, days=DAYS):
-    """Expected number of new cases on each day."""
-    spread, recovery, start = jnp.exp(logs)
+    """Number of new cases on each day, from the SIR model of chapter 11."""
+    beta, gamma, I0 = jnp.exp(logs)
 
     def day(state, _):
-        healthy, infected = state
-        new = spread * infected * healthy / PEOPLE
-        return (healthy - new, infected + new - recovery * infected), new
+        S, I = state
+        new = beta * I * S / POPULATION
+        return (S - new, I + new - gamma * I), new
 
-    return jax.lax.scan(day, (PEOPLE - start, start), None, length=days)[1]
+    return jax.lax.scan(day, (POPULATION - I0, I0), None, length=days)[1]
 
 
-truth = jnp.log(jnp.array([0.4, 0.2, 10.0]))
+truth = jnp.log(jnp.array([0.4, 0.2, 10.0]))                 # beta, gamma, I0
 data = jax.random.poisson(jax.random.key(0), new_cases(truth)).astype(float)
 
 
 def loss(logs):
     mu = new_cases(logs)
+    # 1e-9 for days with n = 0
     return jnp.sum(mu - data - data * jnp.log(mu / jnp.maximum(data, 1e-9)))
 
 
 def run(step, x, steps=8):
+    """Print the loss and the parameters before each step."""
     for i in range(steps):
         print(f"step {i}: loss {loss(x):10.2f}   parameters", jnp.exp(x))
         x = step(x)
@@ -128,28 +136,42 @@ near = jnp.log(jnp.array([0.38, 0.19, 12.0]))
 _ = run(lambda x: newton_step(loss, x), near, 6)
 
 # %% [markdown]
-# A few steps, no learning rate. Now a start that is further away:
+# From a starting point near the solution, the fit has converged after three steps, without a learning rate. We now start from the first guess of chapter 11, which is further away, and also print the eigenvalues of the Hessian at this point.
 
 # %%
 far = jnp.log(jnp.array([0.3, 0.1, 30.0]))
-print("curvatures:", jnp.linalg.eigvalsh(jax.hessian(loss)(far)))
+print("curvatures at the start:", jnp.linalg.eigvalsh(jax.hessian(loss)(far)))
 _ = run(lambda x: newton_step(loss, x), far, 5)
 
 # %% [markdown]
-# That goes wrong. One of the curvatures is **negative**: in this direction, the loss is not a valley but a hill. Newton's method then jumps to the *top* of the parabola.
+# This time the method diverges. The first step still reduces the loss, but the next two increase it, and after the fourth it is no longer a finite number. One of the curvatures at the start is negative, so the step moves towards the maximum of the quadratic approximation along the corresponding direction.
 #
-# ## Gauss–Newton: a curvature that is never negative
+# ## The Gauss-Newton matrix
 #
-# For fits to data, there is an elegant solution. The loss compares a model $\mu(\theta)$ with data. Its curvature has two sources: the loss itself is curved, and the model is curved. The trouble comes from the second one, and near a good fit it is small. So we leave it out:
+# For fits to data we can replace the Hessian by a similar matrix without negative eigenvalues. The loss has the form $L(\theta) = \sum_i \ell_i(\mu_i(\theta))$, in which $\ell_i$ is the loss of data point $i$. Let $J_{ij} = \partial\mu_i/\partial\theta_j$ be the Jacobian of the simulation. Differentiating once gives $\partial L/\partial\theta_j = \sum_i \ell_i'\,J_{ij}$, and differentiating this product again gives two terms:
 #
 # $$
-# H \approx J^T W J, \qquad J = \frac{\partial \mu}{\partial \theta}.
+# H_{jk} = \underbrace{\sum_i \ell_i''\,J_{ij}\,J_{ik}}_{\text{curvature of the loss per point}} + \underbrace{\sum_i \ell_i'\,\frac{\partial^2 \mu_i}{\partial\theta_j\,\partial\theta_k}}_{\text{curvature of the simulation}}.
 # $$
 #
-# $J$ says how each day's number changes with each parameter. $W$ says how much each day counts: $1/\mu$ for Poisson data, or $1/\sigma^2$ for normal data. This matrix can't have negative curvatures, and it needs only **first** derivatives of the simulation. It is called the **Gauss–Newton** method.
+# The first term contains only first derivatives of the simulation. Since $\ell_i'' \ge 0$ for normal and Poisson data, it has no negative eigenvalues. The second term can have either sign, and is responsible for the negative curvature. It is small if the simulation is nearly linear in the parameters, or if the model is close to the data, so that the $\ell_i'$ are small. The **Gauss-Newton** method omits it.
 #
-# ::: exercise Exercise 2: Gauss–Newton
-# Compute the matrix $J^T W J$. `J` has one row per day and one column per parameter, and `weight` has one number per day.
+# For normal data $\ell_i'' = 1/\sigma_i^2$. For Poisson data,
+#
+# $$
+# \ell_i = \mu_i - n_i\log\mu_i, \qquad \ell_i' = 1 - \frac{n_i}{\mu_i}, \qquad \ell_i'' = \frac{n_i}{\mu_i^2}.
+# $$
+#
+# If the model is correct, the expected value of $n_i$ is $\mu_i$. The expectation of $\ell_i'$ is then zero and that of $\ell_i''$ is $1/\mu_i$. Using these expectations, we obtain in both cases
+#
+# $$
+# H \approx J^\top W J, \qquad W_{ii} = \frac{1}{\mathrm{Var}[n_i]},
+# $$
+#
+# where $W$ is a diagonal matrix. The calculation shows that $J^\top W J$ is the *expected* Hessian at the true parameters. The method with these weights is therefore also called *Fisher scoring* (Martens, 2020), and chapter 14 uses the same matrix to compute uncertainties.
+#
+# ::: exercise Exercise 2: The Gauss-Newton matrix
+# Compute $J^\top W J$ for Poisson data. In the code, `J` has one row per day and one column per parameter, and the array `weight` contains the diagonal of $W$, with one entry per day.
 # :::
 
 # %% exercise
@@ -170,19 +192,20 @@ check("the matrix", H, np.einsum("di,d,dj->ij", J, 1 / np.asarray(new_cases(trut
 check("no negative curvature", jnp.linalg.eigvalsh(curvature(far)).min() > 0, True)
 
 # %% hint
-# `weight[:, None] * J` multiplies each row by its weight. Then multiply by `J.T` from the left with `@`.
+# It is not necessary to build the $80 \times 80$ matrix $W$. The expression `weight[:, None] * J` multiplies each row of `J` by its weight, which is the product $W J$.
 
 # %% [markdown]
-# We use `jacfwd`, forward mode, because there are 3 parameters and 80 results (chapter 2).
+# The Jacobian is computed with forward mode, `jax.jacfwd`, because the simulation has 3 parameters and 80 results (chapter 2).
 #
-# ## A safety net
+# ## Backtracking line search
 #
-# Even with a good curvature, a jump can be too long, because the loss isn't really a parabola. A simple protection: if the step makes the loss worse, halve it and try again.
+# If $J^\top W J$ is positive definite, the loss initially decreases along the Gauss-Newton step, but the step can still be too long. A simple protection is a **backtracking line search**. If the full step does not reduce the loss, we halve it, and repeat this until it does.
 
 # %%
 def gauss_newton_step(x):
     step = jnp.linalg.solve(curvature(x), jax.grad(loss)(x))
     size = 1.0
+    # "not <=" also catches nan
     while not loss(x - size * step) <= loss(x) and size > 1e-4:
         size = size / 2
     return x - size * step
@@ -191,16 +214,17 @@ def gauss_newton_step(x):
 best = run(gauss_newton_step, far, 8)
 
 # %% [markdown]
-# From the same start, it now finds the minimum. Let's compare with Adam:
+# From the starting point at which Newton's method diverged, the fit now converges in four steps. The loss at the minimum is 28, which is rather low but within two standard deviations of the expected value. The next figure compares the convergence with that of Adam.
 
-# %% figure
+# %% figure The loss above its minimum for Adam (learning rate 0.03) and Gauss-Newton, both from the same starting point, which is counted as evaluation 1. Differences below $10^{-3}$ are affected by rounding and are drawn as $10^{-3}$.
 def adam(x, rate, steps):
+    """Adam from chapter 11. Returns the loss before each step."""
     def step(state, i):
         x, m, v = state
         value, g = jax.value_and_grad(loss)(x)
         m, v = 0.9 * m + 0.1 * g, 0.999 * v + 0.001 * g ** 2
-        m_now, v_now = m / (1 - 0.9 ** (i + 1)), v / (1 - 0.999 ** (i + 1))
-        return (x - rate * m_now / (jnp.sqrt(v_now) + 1e-8), m, v), value
+        m_hat, v_hat = m / (1 - 0.9 ** (i + 1)), v / (1 - 0.999 ** (i + 1))
+        return (x - rate * m_hat / (jnp.sqrt(v_hat) + 1e-8), m, v), value
 
     return jax.lax.scan(step, (x, 0 * x, 0 * x), jnp.arange(steps))[1]
 
@@ -213,62 +237,73 @@ for _ in range(9):
 fig, ax = plt.subplots()
 ax.loglog(np.arange(1, 1001), np.maximum(adam(far, 0.03, 1000) - lowest, 1e-3), color=GREY, label="Adam")
 ax.loglog(np.arange(1, 10), np.maximum(np.array(path) - lowest, 1e-3), "o-", color=BLUE, label="Gauss-Newton")
-ax.set(xlabel="step", ylabel="loss above the minimum")
+ax.set(xlabel="evaluation of the gradient", ylabel="loss above the minimum")
 ax.legend()
 plt.show()
 
 # %% [markdown]
-# A step of Gauss–Newton is more expensive than a step of Adam: here it needs the derivative for all three parameters and a few extra runs. But it needs far fewer of them.
+# Gauss-Newton reaches the level of the rounding error after three steps, Adam after almost 300. A single step of Gauss-Newton is more expensive, since it needs the derivatives with respect to all three parameters and additional runs for the line search, but for a small number of parameters this is far outweighed by the smaller number of steps.
 #
-# ## Many parameters
+# ## Large numbers of parameters
 #
-# With a million parameters, the Hessian has a million times a million entries, and we can't even store it. But often we don't need the matrix, only its **product with a vector**. This is the change of the gradient along one direction, and JAX computes it for the price of a few gradients: forward mode through reverse mode.
+# For a million parameters the Hessian has $10^{12}$ entries and cannot be stored. The Newton step can nevertheless be computed, because iterative methods for linear systems need only products of the matrix with vectors. Such a *Hessian-vector product* is the directional derivative of the gradient, as described above.
 #
-# ::: exercise Exercise 3: Hessian times vector
-# `jax.jvp(f, (x,), (v,))` returns the value of `f` and its change along `v`. Which function do we need the change of?
+# ::: exercise Exercise 3: The Hessian-vector product
+# Compute $H u$ for the loss function `loss` at the point `x` without building $H$. The function `jax.jvp(f, (x,), (u,))` returns a pair: the value of `f` at `x`, and its directional derivative along `u`. Choose `f`.
 # :::
 
 # %% exercise
-def hessian_vector(loss, x, v):
+def hessian_vector(loss, x, u):
     # GAP
-    #~ return jax.jvp(..., (x,), (v,))[1]
+    #~ return jax.jvp(..., (x,), (u,))[1]
     # SOLUTION
-    return jax.jvp(jax.grad(loss), (x,), (v,))[1]
+    return jax.jvp(jax.grad(loss), (x,), (u,))[1]
     # END
 
 # %% check
-v = jnp.array([1.0, -2.0])
-check("same as with the matrix", hessian_vector(valley, jnp.zeros(2), v), jax.hessian(valley)(jnp.zeros(2)) @ v)
+u = jnp.array([1.0, -2.0])
+check("same result as with the matrix", hessian_vector(quadratic, jnp.zeros(2), u), jax.hessian(quadratic)(jnp.zeros(2)) @ u)
 
 # %% hint
-# The Hessian is the derivative of the gradient. So take the change of `jax.grad(loss)`.
+# The Hessian is the Jacobian of the gradient, so `f` must be the function that returns the gradient.
 
 # %% [markdown]
-# With this function, `jax.scipy.sparse.linalg.cg` solves the equation for the Newton step without ever building the matrix.
+# The *conjugate gradient* method, `jax.scipy.sparse.linalg.cg`, uses such a function to solve $H\,\Delta\theta = -\nabla L$ iteratively. It requires a positive definite matrix. Away from the minimum we should therefore use the Gauss-Newton matrix, whose product $J^\top(W(J u))$ takes one forward and one reverse pass through the simulation.
 #
-# ## Which method?
+# ## Choosing a method
 #
-# | Situation | Start with |
-# |---|---|
-# | up to some hundred parameters, a fit to data | Gauss–Newton |
-# | many parameters, smooth and exact gradients | L-BFGS (see below) |
-# | noisy gradients, or neural networks | Adam |
+# For a fit to data with up to a few hundred parameters, Gauss-Newton with a line search is a good first choice. With many more parameters, and a loss and gradient without statistical noise, L-BFGS (below) or Gauss-Newton with conjugate gradients are suitable. For noisy gradients, and for neural networks, Adam is usually more robust.
 #
-# Second-order methods don't like noise. A slightly wrong gradient still points roughly downhill, but a slightly wrong curvature can send you far away.
+# Second-order methods are sensitive to noise because an error in the matrix is amplified by the inversion, above all in the directions with a small curvature, and can lead to very long steps in a wrong direction.
 #
-# ## Go deeper
+# ## Further topics
 
-# %% deeper Levenberg–Marquardt
-# If some direction has almost no curvature, the Gauss–Newton step becomes huge. A cure is to add a small number $\lambda$ to the diagonal of the matrix, times the diagonal itself. With a large $\lambda$, it takes short, careful steps, like gradient descent. With $\lambda = 0$, it is Gauss–Newton. The method lowers $\lambda$ after a good step and raises it after a bad one. The library *Optimistix* has it ready to use.
+# %% deeper The Levenberg-Marquardt method
+# If the data hardly constrain some direction, the corresponding eigenvalue of $J^\top W J$ is close to zero and the Gauss-Newton step becomes very long. The Levenberg-Marquardt method (Marquardt, 1963) solves
+#
+# $$
+# \big(J^\top W J + \lambda D\big)\,\Delta\theta = -\nabla L,
+# $$
+#
+# where $D$ is the diagonal part of $J^\top W J$. For $\lambda = 0$ this is the Gauss-Newton step, and for large $\lambda$ it becomes a short step along the scaled gradient. The method decreases $\lambda$ after a step that reduces the loss, and increases it otherwise. The library *Optimistix* contains an implementation.
 
 # %% deeper L-BFGS
-# This method never computes second derivatives. It watches how the gradient changes from step to step and estimates the curvature from that. So it works with a million parameters, but it needs gradients without noise. You find it in *Optax* and *Optimistix*.
+# The L-BFGS method (Liu and Nocedal, 1989) does not compute second derivatives. It constructs an approximation to $H^{-1}\,\nabla L$ from the changes of the parameters and of the gradient over the last few steps. The memory and the cost per step are proportional to the number of parameters, so it can be used with millions of them. Because it relies on differences between gradients, it requires gradients without statistical noise. It is available in *Optax* and *Optimistix*.
 
-# %% deeper Second derivatives of random or relaxed programs
-# A program can have a right gradient and a wrong Hessian. The tricks of Part 2 were built for the **first** derivative:
+# %% deeper Second derivatives of random or relaxed simulations
+# The methods of Part 2 provide a correct or useful *first* derivative. This does not guarantee a correct second derivative.
 #
-# - **Straight-through:** its second derivative is that of the soft version, with a much larger error.
-# - **Score function:** the weight $e^{\log p - \text{stop}(\log p)}$ is also right for second derivatives. The common variant `stop(result) * log p` is not.
-# - **Implicit differentiation:** a custom backward rule must itself be differentiable.
+# The straight-through estimator of chapter 7 assigns to a hard decision the derivatives of its relaxed version. The second derivative of a steep sigmoid is large and changes sign at the threshold, so the resulting curvature has little to do with that of the expected loss. For implicit differentiation (chapter 10), the custom backward rule must itself be differentiable.
 #
-# So check the second derivative separately, for example with a finite difference of the gradient. Gauss–Newton avoids the problem, since it needs only first derivatives.
+# For the score function method, the result depends on the implementation. With the weight $e^{\log p - \text{stop}(\log p)}$ of chapter 6, derivatives of all orders are unbiased. Foerster et al. (2018) introduced it for this purpose. The common alternative, which differentiates `stop_gradient(f) * log_p`, gives the correct first derivative but a wrong second derivative.
+#
+# A second derivative should therefore be tested separately, for example against a finite difference of the gradient. Gauss-Newton is less demanding, since it needs only first derivatives of the predicted values.
+
+# %% [markdown]
+# ## References
+#
+# - J. Nocedal, S. J. Wright (2006). *Numerical Optimization*, 2nd ed. Springer. [doi:10.1007/978-0-387-40065-5](https://doi.org/10.1007/978-0-387-40065-5). Newton, Gauss-Newton and quasi-Newton methods, and line searches.
+# - J. Martens (2020). *New Insights and Perspectives on the Natural Gradient Method*. JMLR 21(146), 1–76. [jmlr.org](https://www.jmlr.org/papers/v21/17-678.html). The relation between the Gauss-Newton and Fisher matrices.
+# - D. W. Marquardt (1963). *An Algorithm for Least-Squares Estimation of Nonlinear Parameters*. J. SIAM 11(2), 431–441. [doi:10.1137/0111030](https://doi.org/10.1137/0111030)
+# - D. C. Liu, J. Nocedal (1989). *On the Limited Memory BFGS Method for Large Scale Optimization*. Math. Program. 45, 503–528. [doi:10.1007/BF01589116](https://doi.org/10.1007/BF01589116)
+# - J. Foerster et al. (2018). *DiCE: The Infinitely Differentiable Monte Carlo Estimator*. ICML. [PMLR 80](https://proceedings.mlr.press/v80/foerster18a.html). Score function estimates of higher derivatives.

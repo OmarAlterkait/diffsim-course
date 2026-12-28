@@ -26,3 +26,8 @@ div.sourceCode, div.code-with-filename, .cell-code { border-color: #2c313a !impo
   filter: invert(1) hue-rotate(180deg) brightness(1.12);
   mix-blend-mode: screen;
 }
+/* text that the theme leaves too dark */
+pre, .nav-tabs .nav-link.active { color: $body-color; }
+.nav-page a, .nav-page .chapter-title, .breadcrumb .chapter-title, .quarto-title-breadcrumbs .breadcrumb li:last-of-type a { color: $course-quiet; }
+code span.co { color: #9aa1ac; }
+nav[role=doc-toc] > ul a:not(.active) { border-left-color: $border-color; }

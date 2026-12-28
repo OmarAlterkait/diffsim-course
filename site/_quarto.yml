@@ -13,6 +13,7 @@ book:
   repo-url: https://github.com/OmarAlterkait/diffsim-course
   site-url: https://omaralterkait.github.io/diffsim-course/
   page-navigation: true
+  favicon: favicon.svg
   open-graph: true
   page-footer:
     left: Text CC BY 4.0, code MIT

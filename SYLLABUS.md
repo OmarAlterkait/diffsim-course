@@ -1,6 +1,6 @@
 # Differentiable simulation: syllabus
 
-Draft 8. All 18 chapters and the two extended cases are written. Capstones and workshops are still under discussion.
+Draft 9. All 18 chapters and the two extended cases are written. Capstones and workshops are still under discussion.
 
 ## What this is
 
@@ -12,7 +12,7 @@ A hands-on course on taking derivatives of simulations, from the very basics to 
 
 ## How a chapter works
 
-Every chapter has two parts. First **the method**, in general: the idea, the maths, the steps, and when it applies. Then **one well-chosen example** that puts it to work, with exercises. The demonstration should be the simplest one that shows the idea, come from any field, and have a known answer where possible. Other uses are named in a sentence or a small table, not worked through. Anything heavier goes under **Go deeper**; longer, specific cases belong in the capstones.
+Every chapter has two parts. First **the method**, in general: the idea, the maths, the steps, and when it applies. Then **one well-chosen example** that puts it to work, with exercises. The demonstration should be the simplest one that shows the idea, come from any field, and have a known answer where possible. Other uses are named in a sentence or a small table, not worked through. Anything heavier goes under **Further topics**; longer, specific cases belong in the capstones.
 
 - One notebook per chapter, also shown as a web page.
 - Readers fill in the key lines of working code.
@@ -25,55 +25,55 @@ Every chapter has two parts. First **the method**, in general: the idea, the mat
 ### 1. What is differentiable simulation?
 - **Core:** a simulation as a function, and as a chain of functions; the Jacobian and the gradient; what derivatives are good for; **classes of functions** (smooth, kinks, jumps, whole numbers, random, chaotic, integrals, implicit) and what a derivative means for each; three rules for chains.
 - **Example:** throw a ball so that it hits a target.
-- **Go deeper:** when it is not worth it.
+- **Further topics:** when it is not worth it.
 
 ### 2. Automatic differentiation
 - **Core:** ways to get a derivative; the chain rule as a product of Jacobians; forward and reverse mode, by hand and for a simulation in time (adjoint); how JAX does it; what autodiff gives for each class of function; the three parts of the derivative of an average, of which autodiff finds one. Readers don't write their own autodiff.
 - **Example:** a ball falling through air, with `jvp`, `vjp` and the full Jacobian.
-- **Go deeper:** kinks; custom derivative rules; second derivatives.
+- **Further topics:** kinks; custom derivative rules; second derivatives.
 
 ### 3. JAX for simulation
 - **Example:** a pendulum, one and then many.
 - **Core:** `grad`, `jit`, `vmap`, `scan`, random keys.
-- **Go deeper:** loops and branches; recompilation; timing correctly.
+- **Further topics:** loops and branches; recompilation; timing correctly.
 
-### 4. Is my gradient right?
+### 4. Testing a gradient
 - **Example:** an object slowed by friction and kicked by molecules.
 - **Core:** checking with finite differences; step size; error bars; shared random numbers.
-- **Go deeper:** float32 and float64; common ways gradients go wrong.
+- **Further topics:** float32 and float64; common ways gradients go wrong.
 
 ## Part 2: Making physics differentiable (agreed)
 
-### 5. Continuous randomness
+### 5. Reparameterisation
 - **Idea:** move the sample.
 - **Example:** a spreading drop of ink.
-- **Go deeper:** distributions without a simple inverse.
+- **Further topics:** distributions without a simple inverse.
 
 ### 6. The score function
 - **Idea:** keep the runs, change their weights.
 - **Core:** moving samples or weighing them; derivation; scores of common distributions; a whole run as a sum; baselines and other ways to reduce noise; when it works.
 - **Example:** molecules that are created and break down.
-- **Go deeper:** noise compared with moving the sample; Fisher information; stochastic AD; branching populations and showers.
+- **Further topics:** noise compared with moving the sample; Fisher information; stochastic AD; branching populations and showers.
 
-### 7. Hard decisions
+### 7. Discontinuities
 - **Idea:** relaxation and straight-through, for when the score function doesn't help.
 - **Example:** a sensor with a threshold.
-- **Go deeper:** Gumbel-softmax; many decisions in a row; the best temperature; lowering it during a fit.
+- **Further topics:** Gumbel-softmax; many decisions in a row; the best temperature; lowering it during a fit.
 
-### 8. Expected values
+### 8. Marginalisation
 - **Idea:** average instead of sampling.
 - **Example:** light passing through fog.
-- **Go deeper:** losses on noisy averages; rare events.
+- **Further topics:** losses on noisy averages; rare events.
 
-### 9. Moving edges
+### 9. Moving boundaries
 - **Idea:** account for the edge when it moves.
 - **Example:** light through a round opening.
-- **Go deeper:** shapes, shadows and visibility.
+- **Further topics:** shapes, shadows and visibility.
 
-### 10. Solvers
+### 10. Implicit differentiation
 - **Idea:** differentiate the answer, not the iterations.
 - **Example:** a heated rod that settles.
-- **Go deeper:** adaptive time steps; adjoint methods; chaos.
+- **Further topics:** adaptive time steps; adjoint methods; chaos.
 
 The part ends with one page: **which method do I try?** (`site/which_method.qmd`)
 
@@ -81,51 +81,51 @@ The part ends with one page: **which method do I try?** (`site/which_method.qmd`
 
 One simulation runs through this part: an epidemic with three unknown parameters, and simulated daily case counts.
 
-### 11. Fitting
+### 11. Gradient-based fitting
 - **Idea:** follow the gradient to the parameters that match the data.
 - **Core:** choosing a loss; gradient descent and Adam; scaling parameters; noisy gradients.
-- **Go deeper:** flat and bumpy losses; starting points.
+- **Further topics:** flat and bumpy losses; starting points.
 
 ### 12. Likelihoods
 - **Idea:** let the noise in the data decide the loss.
 - **Core:** maximum likelihood as minimising the negative log-likelihood; Gaussian and Poisson data; priors.
-- **Go deeper:** likelihoods estimated from a noisy simulation, and their bias.
+- **Further topics:** likelihoods estimated from a noisy simulation, and their bias.
 
 ### 13. Second-order methods
 - **Idea:** use curvature to take better steps.
 - **Core:** second derivatives and Hessians; Hessian-vector products; Newton and Gauss-Newton; when they beat gradient descent.
-- **Go deeper:** L-BFGS; Levenberg-Marquardt; higher derivatives; second derivatives of relaxed and random programs, which need their own check.
+- **Further topics:** L-BFGS; Levenberg-Marquardt; higher derivatives; second derivatives of relaxed and random programs, which need their own check.
 
-### 14. Uncertainty
+### 14. Uncertainty estimation
 - **Idea:** say how well the data determine each parameter.
 - **Core:** Fisher information; error bars from curvature; passing uncertainties through a simulation; parameters the data cannot determine.
-- **Go deeper:** profile likelihoods; sampling with Hamiltonian Monte Carlo; designing a better experiment.
+- **Further topics:** profile likelihoods; sampling with Hamiltonian Monte Carlo; designing a better experiment.
 
 ## Part 4: Sparsity and scale (agreed)
 
-### 15. Skip the empty parts
+### 15. Sparse interactions
 - **Idea:** compute only what matters, with fixed sizes.
 - **Example:** particles with short-range forces.
 - **Core:** masks; neighbour lists; capacity and overflow; what gradients do to them; when dense is better.
-- **Go deeper:** grids, tiles and COO; segment sums; sparse Jacobians.
+- **Further topics:** grids, tiles and COO; segment sums; sparse Jacobians.
 
-### 16. Uneven work
+### 16. Uneven workloads
 - **Idea:** some items finish early, so keep the hardware busy.
 - **Example:** photons that leave a cloud after different times. Measured on a CPU and an A100.
 - **Core:** what `vmap` does to loops; measuring wasted work; refilling.
-- **Go deeper:** sorting and compaction.
+- **Further topics:** sorting and compaction.
 
-### 17. Fit in memory
+### 17. Memory and checkpointing
 - **Idea:** profile first, then split or recompute.
 - **Example:** looking into the ground with waves.
 - **Core:** peak memory of a gradient; chunking; checkpointing.
-- **Go deeper:** precision; reading a profile.
+- **Further topics:** precision; reading a profile.
 
-### 18. More devices
+### 18. Multiple devices
 - **Idea:** split the samples, then combine the results.
 - **Example:** the drop of ink on 8 simulated devices.
 - **Core:** sharding; combining sums and gradients; random keys across devices.
-- **Go deeper:** splitting space; several machines.
+- **Further topics:** splitting space; several machines.
 
 ### Extended cases
 Optional, for readers who need more than plain JAX.

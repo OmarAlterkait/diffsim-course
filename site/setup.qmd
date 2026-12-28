@@ -3,7 +3,7 @@ title: Set up
 subtitle: In the browser, or on your own computer
 ---
 
-Every chapter is a page to read here, and a notebook to work in. There are two ways to run the notebooks.
+Every chapter exists as a page to read on this site and as a notebook to work in. You can run the notebooks in the browser with Google Colab, or on your own computer.
 
 | | Colab | Your computer |
 |---|---|---|
@@ -18,20 +18,20 @@ Every chapter is a page to read here, and a notebook to work in. There are two w
 2. Choose **File → Save a copy in Drive**. Otherwise your answers are lost when you close the page.
 3. Run the cells from top to bottom with **Shift + Enter**. The first time, Colab warns that the notebook comes from GitHub. Choose *Run anyway*.
 
-JAX and everything else is already there. Chapters 19 and 20 install one more package by themselves.
+JAX and all other packages are already installed. Chapters 19 and 20 install one more package automatically.
 
-**GPU:** you don't need one. For chapters 16, 19 and 20 it is interesting to try: choose **Runtime → Change runtime type**, then a GPU.
+The course does not require a GPU. Chapters 16, 19 and 20 are more instructive with one. To use it, choose **Runtime → Change runtime type** and select a GPU.
 
 ## On your computer
 
-**1. Get the notebooks.** [Download all notebooks](notebooks/diffsim-course.zip){.btn .btn-primary .btn-sm download="diffsim-course.zip"} Then unpack the file, and open a terminal in the new folder `diffsim-course`. If you prefer git:
+**1. Get the notebooks.** [Download all notebooks](notebooks/diffsim-course.zip){.btn .btn-primary .btn-sm download="diffsim-course.zip"} Then unpack the file and open a terminal in the new folder `diffsim-course`. Alternatively, use git:
 
 ```bash
 git clone --branch notebooks https://github.com/OmarAlterkait/diffsim-course
 cd diffsim-course
 ```
 
-**2. Install.** This makes a separate environment, so nothing else on your computer changes.
+**2. Install the packages.** The commands create a separate environment, so that other software on your computer is not affected.
 
 ::: {.panel-tabset}
 ## Linux and macOS
@@ -63,19 +63,19 @@ uv pip install -r requirements.txt
 ```
 :::
 
-**3. Start.**
+**3. Start Jupyter.**
 
 ```bash
 jupyter lab
 ```
 
-Open `01_what_is_it.ipynb`. Next time, only activate the environment and start Jupyter again. In VS Code, open the folder and choose `.venv` as the kernel.
+Open `01_what_is_it.ipynb`. The next time, you only have to activate the environment and start Jupyter. In VS Code, open the folder and choose `.venv` as the kernel.
 
-**With an NVIDIA GPU** on Linux, also run `pip install "jax[cuda13]<0.12"`. On Windows, JAX uses the GPU only inside WSL2. The [JAX installation page](https://docs.jax.dev/en/latest/installation.html) has the details for other hardware.
+With an NVIDIA GPU on Linux, also run `pip install "jax[cuda13]<0.12"`. On Windows, JAX uses the GPU only inside WSL2. The [JAX installation page](https://docs.jax.dev/en/latest/installation.html) has the details for other hardware.
 
-## Does it work?
+## Testing the installation
 
-Run this in a new cell:
+Run the following lines in a new cell:
 
 ```python
 import jax
@@ -83,27 +83,27 @@ print(jax.__version__, jax.devices())
 print(jax.grad(lambda x: x ** 2)(3.0))
 ```
 
-You should see the version, a CPU or GPU device, and `6.0`.
+The output should show the version of JAX, a CPU or GPU device, and `6.0`.
 
-## How the exercises work
+## Working on the exercises
 
-Where you see `...   # fill in`, replace the dots with your code. Then run the cell below it, which checks your answer:
+In each exercise, replace the dots in the lines marked `...   # fill in` with your code. Then run the cell below, which checks your answer:
 
 ```text
 ✓ loss of the first try
 ```
 
-If it isn't right yet, it tells you what it expected. Below each check there is a hint and the full solution. Later cells often use your answer, so finish an exercise before you go on.
+If the answer is not yet correct, the check reports the expected value. Below each check you find a hint and the full solution. Later cells often use your answer, so complete an exercise before you continue.
 
-## If something goes wrong
+## Common problems
 
-| What you see | What to do |
+| Message | What to do |
 |---|---|
 | `not filled in yet`, or an error that mentions `Ellipsis` | there are still dots `...` in an exercise above |
 | `NameError: name '...' is not defined` | an earlier cell was not run. Choose *Run all above*, or start again from the top |
 | `ModuleNotFoundError: No module named 'jax'` | the notebook uses another Python. Choose the kernel of your new environment |
 | `No matching distribution found for jax` | your Python is too old. The course needs 3.12 or newer |
-| a message that no GPU was found | not a problem, JAX uses the CPU |
+| a message that no GPU was found | no action is needed, since JAX uses the CPU |
 | chapter 18 finds only 1 device | JAX was already running. Restart the kernel, and run it from the top |
 
-Anything else? Please [open an issue](https://github.com/OmarAlterkait/diffsim-course/issues), with the error message.
+For any other problem, please [open an issue](https://github.com/OmarAlterkait/diffsim-course/issues) and include the error message.

@@ -1,15 +1,15 @@
-# title: Your own GPU kernel
+# title: Custom GPU kernels
 # number: 20
-# summary: Call a kernel from JAX, and give it a derivative
+# summary: Calling a Warp kernel from JAX, with a custom derivative rule
 # time: 45 minutes
 # needs: chapters 2 and 16
 # hardware: CPU or NVIDIA GPU
 # part: Extended cases
 
 # %% [markdown]
-# JAX turns your array program into code for the GPU. Almost always, this is good enough. But sometimes you know a better way to do it, and can't express it in JAX. Then you can write the inner part yourself, as a **kernel**: a small program that runs on thousands of GPU threads at once.
+# JAX compiles a program written in terms of arrays, and for most simulations the result is fast enough. Some calculations, however, do not fit this form well, such as the photons of chapter 16, each of which needs its own number of steps. In such a case we can write the critical part ourselves as a **kernel**, a small program that a graphics processor executes in thousands of parallel threads.
 #
-# In this chapter you write one in Python with the library *NVIDIA Warp*, call it from JAX, and teach JAX its derivative. The same code runs on a CPU, so you can follow without a GPU.
+# A kernel is written outside JAX, so automatic differentiation cannot follow what happens inside it. In this chapter we write a kernel for the photons with the library *NVIDIA Warp*, in which kernels are written in Python. We then call it from JAX and supply the derivative ourselves. Warp can also run kernels on a CPU, so you can work through the chapter without a GPU.
 
 # %% setup
 
@@ -24,53 +24,45 @@ except ImportError:
 wp.config.log_level = wp.LOG_ERROR              # no start-up messages
 wp.init()
 if not wp.is_cuda_available():
-    jax.config.update("jax_platforms", "cpu")    # both libraries must use the same device
+    jax.config.update("jax_platforms", "cpu")  # both libraries must use the same device
 
 # %% [markdown]
 # ::: warning
-# If you have a GPU but the output below says `cpu`, your graphics driver is probably too old for this version of Warp. A version for older drivers, marked `cu12`, is on Warp's release page on GitHub.
+# If your computer has a GPU but the timing at the end of this chapter reports `cpu`, the graphics driver is probably too old for this version of Warp. A build for older drivers, marked `cu12`, is available on Warp's release page on GitHub.
 # :::
 #
-# ## The method
+# ## Execution of a kernel
 #
-# A GPU runs the same small program, the **kernel**, on thousands of threads. Each thread knows its number and works on its own item. A few things decide how fast it is:
+# All threads of a kernel execute the same program, but each knows its own number and uses it to select the data that it works on. In our example, each thread will simulate one photon.
 #
-# - **Memory is slow, computing is fast.** JAX writes many intermediate results to the main memory of the GPU, for example after each turn of a loop. In a kernel, a thread keeps its variables in its own fast registers.
-# - **Threads run in groups.** Within a group, all follow the same instructions. If they take different branches, the group does both, one after the other.
-# - **A thread that is finished** can stop, or take the next item.
+# On NVIDIA GPUs, the threads are executed in groups of 32, called *warps*. The threads of a warp carry out the same instruction at the same time, each with its own data, which is known as the **SIMT** model (single instruction, multiple threads; Nickolls et al., 2008). If the threads of a warp take different branches of an `if`, the branches are executed one after the other. This is called **divergence**. A warp likewise continues a loop until the last of its threads has finished, but it does not have to wait for other warps. Under `vmap`, by contrast, all photons wait for the slowest one.
 #
-# To use a kernel in a differentiable simulation, JAX must know two things about it:
+# A second difference concerns memory. A thread keeps its variables in registers, which it can access immediately, whereas the much larger **device memory** of the GPU is far slower. When JAX executes a loop over arrays, it writes the state of all items to device memory in every iteration. For a loop with many short steps, a kernel avoids most of this traffic.
 #
-# 1. **How to call it:** the shapes and types that go in and come out.
-# 2. **Its derivative:** JAX can't look inside. So we have to give a rule.
+# ## Derivative rules
 #
-# The rule has one of two forms. Take a kernel that computes $y = f(x)$:
+# To JAX, a kernel is a function $y = f(x)$ with unknown contents. To use it in a differentiable program, we have to supply its derivative in one of the two forms of chapter 2. With the Jacobian $J = \partial f/\partial x$, they are
 #
-# | | We provide | In JAX |
-# |---|---|---|
-# | **forward rule** | the change of $y$, given a change $dx$: $\; dy = \frac{\partial f}{\partial x}\,dx$ | `jax.custom_jvp` |
-# | **backward rule** | the gradient for $x$, given the gradient $\bar y$: $\; \bar x = \left(\frac{\partial f}{\partial x}\right)^{\!T} \bar y$ | `jax.custom_vjp` |
+# $$
+# \dot y = J\,\dot x \qquad \text{or} \qquad \bar x = J^\top \bar y.
+# $$
 #
-# These are the forward and reverse mode of chapter 2, for a single large step. Everything around the kernel is still done by JAX.
+# The *forward rule* computes the tangent $\dot y$ of the result from the tangent $\dot x$ of the input, and is declared with `jax.custom_jvp`. The *reverse rule* computes the cotangent $\bar x$ of the input from the cotangent $\bar y$ of the result, and is declared with `jax.custom_vjp`. JAX applies the chain rule to everything outside the kernel and treats the kernel as a single operation with the given rule.
 #
-# ## When is it worth it?
+# If we supply the forward rule, JAX can derive the reverse rule from it, provided that it consists of operations that JAX can differentiate and is linear in $\dot x$. We therefore use the forward rule here.
 #
-# Rarely. A kernel is more code, more to test, and you have to provide the derivative. Try these first:
+# ## When a kernel is worthwhile
 #
-# 1. Measure. Is this part really the slow one?
-# 2. Skip what isn't needed (chapter 15), and avoid waiting (chapter 16).
-# 3. Look for a library that already has it.
+# A kernel means additional code to test and a derivative to derive by hand. It should be considered only after a measurement has shown which part of the program takes most of the time, and after the simpler methods of chapters 15 and 16 or an existing library have been tried. It is most likely to help in loops of very different length, in programs with many branches per item, and in long sequences of short steps whose intermediate results would otherwise pass through device memory.
 #
-# Good reasons for a kernel are loops of very different length, many decisions per item, or thousands of tiny steps that would otherwise all go through the main memory.
+# ## Example: a kernel for the photon walk
 #
-# ## One thread, one photon
+# We use the photons of chapter 16 again. A photon starts at the centre of a cloud, moves by one unit to the left or right in each step, and leaves the cloud at a distance of 10 units. If it needs $n$ steps, its intensity at the end is $e^{-an}$, where $a$ is the absorption coefficient.
 #
-# We take the photons from chapter 16 again. We write the program for one thread, and `wp.tid()` tells it which one it is. An ordinary Python `while` is allowed, and each thread stops when it is done.
+# The kernel below is the program for one photon. The function `wp.tid()` returns the number of the thread. The `while` loop is an ordinary Python loop, which Warp compiles. In contrast to a JAX function, a kernel needs a declared type for each argument, and it returns no value but writes its results into arrays that it receives as arguments.
 #
-# Two differences to JAX: a kernel needs a type for each argument, and it doesn't return anything. It **writes** its results into arrays.
-#
-# ::: exercise Exercise 1: the end of the walk
-# After the loop, write the brightness $e^{-a n}$ of the photon into the array `light`, at the place of this thread. In Warp, the exponential function is `wp.exp`, and `float(n)` turns a whole number into a real one.
+# ::: exercise Exercise 1: The intensity at the end of the walk
+# After the loop, `n` contains the number of steps. The array `absorption` has a single element, the coefficient $a$. Write the intensity $e^{-an}$ into the array `light` at the position `i` of this thread. The exponential function of Warp is `wp.exp`, and `float(n)` converts the integer `n` to a floating-point number.
 # :::
 
 # %% exercise
@@ -80,7 +72,7 @@ EDGE = 10
 @wp.kernel
 def photon(absorption: wp.array(dtype=float), seed: wp.array(dtype=int), light: wp.array(dtype=float), steps: wp.array(dtype=int)):
     i = wp.tid()
-    random = wp.rand_init(seed[0], i)            # a different stream for each photon
+    random = wp.rand_init(seed[0], i)  # a different random sequence for each photon
     place = int(0)
     n = int(0)
     while wp.abs(place) < EDGE:
@@ -106,16 +98,16 @@ def run_in_warp(absorption, photons):
 
 
 some_light, some_steps = run_in_warp(0.01, 1000)
-check("the brightness fits the number of steps", some_light, np.exp(-0.01 * some_steps))
-check("on average 100 steps", some_steps.mean(), 100, tol=0.15)
+check("the intensity agrees with the number of steps", some_light, np.exp(-0.01 * some_steps))
+check("the average number of steps is close to 100", some_steps.mean(), 100, tol=0.15)
 
 # %% hint
-# `absorption` is an array with one number, so its value is `absorption[0]`. The number of steps is `n`.
+# The value of the absorption coefficient is `absorption[0]`.
 
 # %% [markdown]
-# ## Call it from JAX
+# ## Calling the kernel from JAX
 #
-# `wp.jax_kernel` makes a JAX function out of the kernel. The first arguments are the inputs, and the last ones are the outputs, which it returns. Both libraries use the same memory, so nothing is copied.
+# The function `wp.jax_kernel` turns a kernel into a JAX function. The last arguments of the kernel are its outputs, here two, and the new function returns them. The argument `launch_dims` sets the number of threads. We simulate 100,000 photons and compare their average intensity with the exact expectation from chapter 16.
 
 # %%
 PHOTONS = 100_000
@@ -133,27 +125,32 @@ def exact(absorption):
 
 
 a, seed = jnp.float32(0.01), jnp.int32(1)
-print("kernel: %.4f" % average_light(a, seed))
+light, _ = walk(a[None], seed[None])
+print("kernel: %.4f +- %.4f" % (average_light(a, seed), light.std() / PHOTONS ** 0.5))
 print("exact:  %.4f" % exact(a))
 
 # %% [markdown]
-# It works inside `jit`, like any other function. But JAX can't look into the kernel, so it doesn't know the derivative:
+# The two values agree, and the kernel can be used inside `jit` like any other function. If we ask for the gradient, however, JAX raises an error, because it has no derivative rule for the kernel.
 
 # %%
 try:
     jax.grad(average_light)(a, seed)
 except Exception as error:
-    print("JAX says:", str(error)[:150], "...")
+    print("Error:", str(error)[:150], "...")
 
 # %% [markdown]
-# ## Give it a derivative
+# ## A forward rule for the kernel
 #
-# We know the formula: the brightness is $e^{-a n}$, and its derivative with respect to $a$ is $-n\,e^{-a n}$. The kernel already returns everything we need for this.
+# For a fixed sequence of random numbers, the path of a photon does not depend on $a$, and neither does $n$. The derivative of the intensity $w = e^{-an}$ is therefore
 #
-# We state it as a forward rule: given the change `da` of the input, what is the change of the output?
+# $$
+# \frac{\partial w}{\partial a} = -n\,e^{-an} = -n\,w, \qquad \text{and the forward rule is} \qquad \dot w = -n\,w\,\dot a.
+# $$
 #
-# ::: exercise Exercise 2: the rule
-# Return the change of the brightness of each photon.
+# Both $n$ and $w$ are returned by the kernel, so the rule requires no further simulation. This is why we let the kernel return the number of steps in addition to the intensity.
+#
+# ::: exercise Exercise 2: The forward rule
+# The function `rule` receives the inputs and their tangents. The variable `da` is the tangent $\dot a$, and the arrays `light` and `steps` contain $w$ and $n$ for each photon. Compute `change`, the tangent $\dot w$ for each photon.
 # :::
 
 # %% exercise
@@ -163,9 +160,9 @@ def photon_light(absorption, seed):
 
 
 @photon_light.defjvp
-def rule(values, changes):
+def rule(values, tangents):
     absorption, seed = values
-    da, _ = changes                              # the seed can't change a little
+    da, _ = tangents  # the seed is an integer and has no derivative
     light, steps = walk(absorption[None], seed[None])
     # GAP
     #~ change = ...
@@ -177,20 +174,22 @@ def rule(values, changes):
 # %% check
 light_of = lambda a: photon_light(a, seed).mean()
 h = 0.001
-check("against a finite difference", jax.grad(light_of)(a), (light_of(a + h) - light_of(a - h)) / (2 * h), tol=0.02)
+check("comparison with a finite difference", jax.grad(light_of)(a), (light_of(a + h) - light_of(a - h)) / (2 * h), tol=0.02)
 
 # %% hint
-# The derivative from the text, times `da`.
+# Translate the formula for $\dot w$ into code. Operations on arrays act on every photon separately.
 
 # %%
 print("gradient: %.3f   exact %.3f" % (jax.grad(light_of)(a), jax.grad(exact)(a)))
 
 # %% [markdown]
-# The rule describes forward mode, and JAX derives reverse mode from it, because the rule is linear in `da`. So the kernel now works with everything from this course: `grad`, a fit, error bars.
+# We supplied only the forward rule, and JAX obtained the reverse mode by transposing it.
 #
-# **Always test your own rule** with a finite difference. JAX believes whatever you write. Here the check is easy, since the same seed gives the same photons (chapter 4).
+# JAX does not test whether a custom rule is correct, and an error in it leads to a wrong gradient without any message. Always compare a custom rule with a finite difference, as in the check above. The comparison is precise here because both simulations use the same seed and therefore the same paths (chapter 4).
 #
-# ## Is it fast?
+# ## Running time
+#
+# We compare the kernel with the `vmap` version of chapter 16, for the same number of photons.
 
 # %%
 def lifetime(key):
@@ -215,30 +214,35 @@ def milliseconds(f, *args):
 
 
 keys = jax.random.split(jax.random.key(0), PHOTONS)
-print("on", jax.devices()[0].platform)
+print("device:", jax.devices()[0].platform)
 print("vmap:   %7.1f ms" % milliseconds(with_vmap, a, keys))
 print("kernel: %7.1f ms" % milliseconds(average_light, a, seed))
 
 # %% [markdown]
-# On an NVIDIA A100, we measured 31 ms for `vmap` and 0.3 ms for the kernel. But not all of the difference comes from the loop. Warp uses a simpler and faster random number generator than JAX. In a fair comparison, both sides would do the same work, so be careful with statements like "20 times faster".
+# On an NVIDIA A100, we measured 31 ms for `vmap` and 0.3 ms for the kernel, with 100,000 photons, JAX 0.11.2 and the CUDA 12 build of Warp 1.20.1 (December, 2026). This factor of about 100 should not be attributed to the loop alone. The random number generator of Warp needs far fewer operations per number than the default generator of JAX, and random numbers account for most of the arithmetic in this simulation. For a fair comparison of the loops, both programs would have to use the same generator.
 #
-# ## The recipe
+# ## Developing a kernel
 #
-# 1. Write the simple version in JAX first, and keep it as a test.
-# 2. Move only the slow part into a kernel. Leave the rest in JAX.
-# 3. Return what the derivative needs, along with the result.
-# 4. State the rule with `custom_jvp` or `custom_vjp`.
-# 5. Test the values against the JAX version, and the rule against a finite difference.
+# For other problems, we begin with a simple version in JAX and keep it as a reference. We then move only the slow part into a kernel, which also returns the quantities that its derivative needs, and state the rule with `custom_jvp` or `custom_vjp`. Finally, we test the values against the JAX version and the derivative against a finite difference.
 #
-# ## Go deeper
+# ## Further topics
 
-# %% deeper Let Warp find the derivative
-# Warp can differentiate kernels as well: `wp.jax_kernel(..., enable_backward=True)`. This is convenient for kernels without loops, or with a fixed number of turns. A `while` loop that overwrites its own variables, as ours does, is difficult, because the backward pass would need the old values. Check the Warp documentation for the current limits, and test the result.
+# %% deeper Automatic differentiation in Warp
+# Warp can differentiate kernels as well, and `wp.jax_kernel(..., enable_backward=True)` makes the result available to JAX. This is convenient for kernels without loops or with loops of a fixed length. A loop whose length is known only at run time, like the one above, needs care. According to the documentation of Warp, such loops are not repeated in the backward pass, so variables that are overwritten in the loop may have the wrong value there. The result should be tested against a finite difference.
 
-# %% deeper Other ways to write a kernel
-# - **C++ or CUDA** through `jax.ffi`: full control, but you have to compile it and manage the types yourself.
-# - **Any Python function** through `jax.pure_callback`: works everywhere, but on a GPU the data travel to the CPU and back. Good for a first test.
-# - **Pallas**, which is part of JAX: made for regular work on blocks of arrays, rather than for loops of different length.
+# %% deeper Other ways to call a kernel
+# Kernels in C++ or CUDA can be called through the *foreign function interface* of JAX, `jax.ffi`. This gives full control over the hardware, but the code has to be compiled separately, and types and shapes have to be handled explicitly.
+#
+# Any Python function can be called with `jax.pure_callback`. On a GPU, the data are then copied to the memory of the CPU and back, so this is mainly useful for tests and for calculations that are rarely needed.
+#
+# *Pallas* is an extension of JAX for kernels. It is designed for regular calculations on blocks of arrays, and less for loops whose length differs from thread to thread.
 
-# %% deeper When the outcome is a sum
-# Often all threads add to the same few bins. Use `wp.atomic_add(array, index, value)` for this, so that no contribution gets lost. The order of the additions then differs from run to run, and so does the rounding: the last digits of your result may change.
+# %% deeper Kernels that compute sums
+# Often many threads contribute to the same few bins of a histogram. If two threads read a value, add to it and write it back at the same time, one of the contributions is lost. The function `wp.atomic_add(array, index, value)` carries out these operations as an indivisible unit and avoids the problem. The order of the additions is then not fixed. Because floating-point addition is rounded, the last digits of the result can differ between two runs of the same program.
+
+# %% [markdown]
+# ## References
+#
+# - J. Nickolls, I. Buck, M. Garland and K. Skadron (2008). *Scalable Parallel Programming with CUDA*. ACM Queue 6(2), 40–53. [doi:10.1145/1365490.1365500](https://doi.org/10.1145/1365490.1365500). An introduction to threads, memory and the execution model.
+# - NVIDIA Warp documentation. [`warp.jax_kernel`](https://nvidia.github.io/warp/stable/api_reference/_generated/warp.jax_kernel.html) and [Differentiability](https://nvidia.github.io/warp/stable/user_guide/differentiability.html).
+# - JAX documentation. [Custom derivative rules](https://docs.jax.dev/en/latest/notebooks/Custom_derivative_rules_for_Python_code.html) and [Foreign function interface](https://docs.jax.dev/en/latest/ffi.html).

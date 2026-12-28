@@ -1,15 +1,17 @@
 # title: Uneven loops with tallymap
 # number: 19
-# summary: Write one item, let a library do the rest
+# summary: Monte Carlo transport with one loop per item, in reverse mode
 # time: 30 minutes
 # needs: chapter 16
 # hardware: CPU, better with an NVIDIA GPU
 # part: Extended cases
 
 # %% [markdown]
-# In chapter 16 we ran photons with very different lifetimes. We wrote our own refilling loop, with lanes and a queue. That worked, but two things were missing: reverse mode, and the full speed of a GPU.
+# In chapter 16 we simulated photons with very different numbers of steps, and wrote a loop that refills idle lanes from a queue. The bookkeeping took up most of the program, and because of the `while_loop` we could differentiate it only in forward mode.
 #
-# The library `tallymap` provides both for one kind of problem: **many independent items, each with its own loop, whose results are added up.** You write the code for a single item. On an NVIDIA GPU, it becomes one kernel in which each thread takes the next item as soon as it is done. On a CPU, it runs as ordinary JAX, which is slower but gives the same answer.
+# The library `tallymap` takes over this bookkeeping for problems in which many independent items each run their own loop and add their results to common sums. The user writes the program for a single item. On an NVIDIA GPU, the library translates it into one GPU program that assigns a new item to each thread that has finished. It also provides reverse mode.
+#
+# `tallymap` was written by the author of this course, so this chapter is not an independent recommendation. It is one option among several. The loop of chapter 16 needs no additional library, a kernel can be written by hand (chapter 20), and *Dr.Jit* is an established system for differentiable simulations of light with loops of this kind, although its programs are not JAX programs (Jakob et al., 2022).
 
 # %% setup
 
@@ -18,36 +20,38 @@ try:
     import tallymap as tm
 except ImportError:
     import subprocess, sys
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "git+https://github.com/OmarAlterkait/tallymap"], check=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "git+https://github.com/OmarAlterkait/tallymap@v0.9.7"], check=True)
     import tallymap as tm
 
 # %% [markdown]
-# ## The method
+# ::: warning
+# At the time of writing (version 0.9.7), reverse mode in `tallymap` requires a version of JAX below 0.12. With newer versions, the simulation itself runs but `jax.grad` fails with an error message. The library also needs a C++ compiler for its compiled programs. If none is available, pass `backend="xla"` to `tm.vmap`, which uses ordinary JAX operations and is slower.
+# :::
 #
-# Many simulations follow the same scheme, which is called **Monte Carlo transport**: launch many independent items, let each one live its own random life, and count what they do on the way. It has three parts:
+# ## Monte Carlo transport
 #
-# 1. an **item**, with its own state and its own random numbers
-# 2. a **loop** that runs until this item is finished
-# 3. **tallies**: sums to which every item contributes
+# Simulations of light, neutrons or charged particles in matter often have the same structure, known as **Monte Carlo transport**. Many particles are started, each follows its own random path, and the program counts what happens on the way, such as the energy deposited in each cell of a detector. The quantities that are counted are called **tallies**. A tally is a sum over all items, and a sum does not depend on the order of its terms. Any thread of the processor can therefore take any item at any time, and none has to wait for the others.
 #
-# Since the tallies are sums, the order of the items doesn't matter. This gives the library its freedom: any thread can do any item at any time, so none of them has to wait.
+# ## Reverse mode for a sum over items
 #
-# It also makes reverse mode cheap. For a sum, the gradient of the loss with respect to each contribution is known as soon as the sums are complete. Then each item can be run a **second time**, on its own, to compute its share of the gradient. Only the states of the items in progress have to be stored, and not those of all items.
+# The same structure makes reverse mode inexpensive in memory. Let $S_b = \sum_i s_{ib}(\theta)$ be the value of tally bin $b$, where $s_{ib}$ is the contribution of item $i$, and let the loss $L$ be a function of these sums. By the chain rule,
 #
-# So a program for `tallymap` looks like the *definition* of the simulation: you describe one item, and name the sums.
+# $$
+# \frac{dL}{d\theta} = \sum_i \left( \sum_b \bar S_b\,\frac{\partial s_{ib}}{\partial \theta} \right), \qquad \bar S_b = \frac{\partial L}{\partial S_b}.
+# $$
 #
-# ## Example: where does the light go?
+# The cotangents $\bar S_b$ are known as soon as the sums are complete, and they are the same for all items. We can then run each item a second time with the same random numbers, compute its contribution to the gradient, and discard its residuals. This combines recomputation and accumulation, the two methods of chapter 17. The memory is determined by the number of items that are processed at the same time, and not by the total number.
 #
-# This is the cloud from chapter 16: a photon starts in the middle and takes random steps until it gets out, 10 steps to each side. In every step it loses the share `absorption` of its light.
+# ## Example: absorption of light in a cloud
 #
-# This time we also ask **where in the cloud** the light is absorbed. That's a histogram with one bin for each place.
+# We consider the cloud of chapter 16 again. A photon starts in the centre and moves by one unit to the left or right in each step, until it is 10 units away. In each step, its intensity decreases by the factor $e^{-a}$, where $a$ is the absorption coefficient.
 #
-# ## A tally
+# In addition to the light that escapes, we now ask where in the cloud the rest is absorbed. For this we need a histogram with one bin for each position from $-10$ to $10$. In a step at the position $x$, a photon of intensity $w$ loses the amount $w\,(1 - e^{-a})$, which is added to the bin of $x$.
 #
-# In `tallymap`, a photon receives an object `t` and adds its contributions with `t.add(name, bin, value)`. Like everything in JAX, this returns a new `t`, which you carry through the loop.
+# The program describes a single photon. It receives an object `t` that collects the tallies. The method `t.add(name, bin, value)` adds a value to a bin and, like all operations in JAX, returns a new object, which has to be carried through the loop. The function `tm.vmap` then turns this program into one for many photons. Its argument `outputs` declares the tallies and their shapes, and `max_steps` sets an upper limit for the number of steps of a photon.
 #
-# ::: exercise Exercise 1: add to the tallies
-# In each step, a photon of brightness `light` loses `light * absorption` at the bin `place + EDGE`. Add this to the tally `"absorbed"`.
+# ::: exercise Exercise 1: A tally of the absorbed light
+# In the loop, `place` is the position $x$, an integer between $-9$ and $9$, `light` is the intensity $w$ before the step, and `kept` is the factor $e^{-a}$. Add the light that is lost in this step to the tally `"absorbed"`. The bins are numbered from 0, so the position $x = -10$ belongs to bin 0, and the centre to bin `EDGE`.
 # :::
 
 # %% exercise
@@ -55,7 +59,9 @@ EDGE = 10
 
 
 def photon(t, key, absorption):
-    """One photon. No lanes, no queue, no other photons."""
+    """One photon, without any reference to lanes, a queue or other photons."""
+    kept = jnp.exp(-absorption)  # fraction of the light that remains after one step
+
     def inside(state):
         return jnp.abs(state[0]) < EDGE
 
@@ -64,11 +70,10 @@ def photon(t, key, absorption):
         # GAP
         #~ t = t.add("absorbed", ..., ...)
         # SOLUTION
-        t = t.add("absorbed", place + EDGE, light * absorption)
+        t = t.add("absorbed", place + EDGE, light * (1 - kept))
         # END
-        light = light * (1 - absorption)
         right = jax.random.bernoulli(jax.random.fold_in(key, n))
-        return place + jnp.where(right, 1, -1), n + 1, light, t
+        return place + jnp.where(right, 1, -1), n + 1, light * kept, t
 
     place, n, light, t = jax.lax.while_loop(inside, step, (0, 0, 1.0, t))
     t = t.add("escaped", 0, light)
@@ -78,42 +83,48 @@ def photon(t, key, absorption):
 photons = tm.vmap(
     photon,
     outputs={"absorbed": tm.Sum((2 * EDGE + 1,)), "escaped": tm.Sum((1,))},
-    in_axes=(0, None),                           # one key each, the same absorption for all
-    max_steps=5000,                              # a safety net
+    in_axes=(0, None),  # one key for each photon, the same absorption for all
+    max_steps=5000,                              # upper limit for the length of a path
 )
 
 # %% check
-keys = jax.random.split(jax.random.key(0), 5000)
+PHOTONS = 20_000
+keys = jax.random.split(jax.random.key(0), PHOTONS)
 result = photons(keys, 0.01)
 total = result.outputs["absorbed"].sum() + result.outputs["escaped"].sum()
-check("no light is lost", total / 5000, 1.0, tol=1e-3)
-check("something is absorbed", result.outputs["absorbed"].sum() > 0, True)
+check("all light is accounted for", total / PHOTONS, 1.0, tol=1e-3)
+check("no absorption at the boundaries", result.outputs["absorbed"][jnp.array([0, -1])], 0.0)
+check("most absorption in the centre", result.outputs["absorbed"].argmax(), EDGE)
 
 # %% hint
-# `t.add` takes three things: the name of the tally, the bin, and the amount.
+# The method `t.add` takes the name of the tally, the number of the bin, and the amount to add. The bin of position $x$ is $x + 10$.
 
 # %% [markdown]
-# The check uses a law of nature: all light must end up somewhere. Such **conservation laws** are the best tests for a simulation.
+# The first check is based on conservation of energy: the absorbed and the escaping light must add up to the light at the start. Such a test is necessary but not sufficient. It holds for any path of the photon, so it would not detect an error in the random walk or in the numbering of the bins. We therefore also compare the light that escapes with the exact expectation.
 
 # %%
 def exact(absorption):
-    """Average brightness that gets out."""
-    return 1 / jnp.cosh(EDGE * jnp.arccosh(1 / (1 - absorption)))
+    """Expectation of the fraction of light that escapes, from chapter 16."""
+    return 1 / jnp.cosh(EDGE * jnp.arccosh(jnp.exp(absorption)))
 
 
-print("escaped: %.4f   exact %.4f" % (result.outputs["escaped"][0] / 5000, exact(0.01)))
-print("steps:   average %.0f, longest %d" % (result.per_item.mean(), result.per_item.max()))
-print("stopped by the safety net:", int(result.stats["n_truncated"]))
+# per_item contains the second result of photon, the steps
+intensities = jnp.exp(-0.01 * result.per_item)
+print("escaped: %.4f +- %.4f   exact %.4f" % (result.outputs["escaped"][0] / PHOTONS, intensities.std() / PHOTONS ** 0.5, exact(0.01)))
+print("steps:   average %.0f, largest %d" % (result.per_item.mean(), result.per_item.max()))
+print("photons stopped by max_steps:", int(result.stats["n_truncated"]))
 
 # %% [markdown]
-# If a photon hits the safety net `max_steps`, all results become `nan`, instead of being a little wrong. That's the rule from chapter 15: never run out silently.
+# The result lies within one standard error of the exact value. It is also the same as in chapter 16, because we used the same keys and the same formula for the random steps.
 #
-# ## Reverse mode through the loop
+# If a photon had reached the limit `max_steps`, all tallies would be set to `nan`, so an incomplete result cannot be mistaken for a correct one. This follows the same principle as the overflow flag of chapter 15.
 #
-# In plain JAX, `jax.grad` doesn't work through a `while_loop`. Here it does. The library runs each photon again and recomputes what it needs, as in chapter 17.
+# ## The gradient
 #
-# ::: exercise Exercise 2: the gradient of the light that escapes
-# Write the average brightness of the escaping light as a function of the absorption, so that we can take its gradient.
+# We can now apply `jax.grad` to a function of the tallies, although the program contains a `while_loop`.
+#
+# ::: exercise Exercise 2: The gradient of the escaping light
+# Write a function that returns the average intensity of the escaping light per photon for a given absorption coefficient. Use the same `keys` as above.
 # :::
 
 # %% exercise
@@ -126,10 +137,13 @@ def escaped(absorption):
 
 # %% check
 check("the value", escaped(0.01), exact(0.01), tol=0.02)
-check("the gradient", jax.grad(escaped)(0.01) / jax.grad(exact)(0.01), 1.0, tol=0.05)
+check("the gradient relative to the exact one", jax.grad(escaped)(0.01) / jax.grad(exact)(0.01), 1.0, tol=0.05)
 
 # %% hint
-# Call `photons(keys, absorption)` and take the tally `"escaped"` from its `outputs`. Divide by the number of photons.
+# The tally `"escaped"` in `outputs` is an array with one element, which contains the sum over all photons.
+
+# %% [markdown]
+# For the histogram there are 21 results and only one parameter, so forward mode is the better choice. The function `jax.jacfwd` gives the derivative of every bin at once.
 
 # %%
 def profile(absorption):
@@ -138,42 +152,47 @@ def profile(absorption):
 
 change = jax.jacfwd(profile)(0.01)
 
-# %% figure
+# %% figure Left: fraction of the light that is absorbed at each position in the cloud, for an absorption coefficient of 0.01. Right: derivative of this fraction with respect to the absorption coefficient.
 fig, axes = plt.subplots(1, 2)
 places = np.arange(-EDGE, EDGE + 1)
 axes[0].bar(places, profile(0.01), color=BLUE)
-axes[0].set(title="light absorbed at each place", xlabel="place in the cloud")
+axes[0].set(ylabel="absorbed fraction", xlabel="position in the cloud")
 axes[1].bar(places, change, color=ORANGE)
-axes[1].set(title="change with the absorption", xlabel="place in the cloud")
+axes[1].set(ylabel="derivative", xlabel="position in the cloud")
 plt.show()
 
 # %% [markdown]
-# The gradient is right because the absorption changes only the brightness, not the path. `tallymap` gives you the exact derivative of **your program**. If the absorption decided whether a photon stops, you would need the methods of Part 2, here as anywhere else.
+# Figure 19.1 shows that most light is absorbed near the centre, where all photons start and which many of them visit repeatedly. The derivative is positive everywhere and is even more concentrated in the centre. If the absorption becomes stronger, less light reaches the outer parts of the cloud, so the absorbed amount increases there by a smaller percentage than in the centre.
 #
-# ## Use it, or not?
+# As in chapter 16, differentiating the program gives the correct result because the absorption changes only the intensity and not the path. If a parameter influences whether a photon is scattered or stopped, one of the methods of Part 2 is needed here as in any other program.
 #
-# | Good fit | Bad fit |
-# |---|---|
-# | many independent items | items that react to each other within the loop |
-# | very different numbers of steps | all of the same length |
-# | results that are sums | the full path of each item |
-# | little data per item | large matrices per item |
+# ## Applicability and running time
 #
-# On a CPU you gain the gradient and a simple program, but no speed. For the walk of chapter 16, with 1,000,000 photons on an NVIDIA A100, we measured:
+# The library is suited to problems with many independent items whose loops have very different lengths, whose state consists of a few numbers, and whose results are sums. It is not suited to problems in which the items influence each other within the loop, in which the complete path of every item is needed, or in which each item works with large matrices.
 #
-# | | Time |
+# For the random walk of chapter 16 with 1,000,000 photons, we measured the following times on an NVIDIA A100 with JAX 0.11.2 and `tallymap` 0.5.0 in December 2026:
+#
+# | Method | Time |
 # |---|---|
 # | `vmap` | 62 ms |
-# | our own refilling loop | 29 ms |
+# | refilling loop of chapter 16 | 29 ms |
 # | `tallymap` | 2.8 ms |
 # | `tallymap`, with the gradient | 4.6 ms |
 #
-# How much you gain depends on how uneven the work is. The project's documentation lists more measurements, including cases where it is slower.
+# All of them use the random number generator of JAX, so they do the same work for each photon. One reason for the difference between the second and the third row is that the compiled program keeps the state of a photon in fast registers, whereas the loop of chapter 16 writes the state of all lanes to memory in every iteration. This example, with its short steps and uneven lengths, is favourable for the library. The documentation contains further measurements, including cases in which `tallymap` is slower than plain JAX.
 #
-# ## Go deeper
+# ## Further topics
 
-# %% deeper Items that interact
-# Within one call, the photons can't see each other. But often the interaction can wait until the end of a time step. Then you write an outer `scan` over time. In each step, one call moves all items, and afterwards ordinary JAX combines the results: it updates a temperature, or makes a new list of neighbours.
+# %% deeper Interactions between items
+# Within one call of the library, the items cannot influence each other. In many simulations, however, the interaction can wait until the end of a time step. We then write an outer `scan` over the time steps, in which one call moves all items and ordinary JAX operations afterwards combine their results, for example to update a temperature field.
 
-# %% deeper Items that create new items
-# In a shower or a chain reaction, items produce others. `tallymap` has a queue for this: `t.spawn(...)` puts a new item in, and `spawn=tm.Queue(capacity)` sets the number of places. If the queue is full, the results become `nan`. Compare that with the masks of chapter 15.
+# %% deeper Items that create further items
+# In a particle shower or a chain reaction, an item can produce others. The library stores them in a queue: `t.spawn(...)` adds a new item, and the argument `spawn=tm.Queue(capacity)` of `tm.vmap` sets the capacity of the queue. If the capacity is exceeded, the tallies become `nan`.
+
+# %% [markdown]
+# ## References
+#
+# - [The `tallymap` repository](https://github.com/OmarAlterkait/tallymap), with documentation, examples and measurements.
+# - W. Jakob, S. Speierer, N. Roussel and D. Vicini (2022). *Dr.Jit: A Just-In-Time Compiler for Differentiable Rendering*. ACM Transactions on Graphics 41(4), 124. [doi:10.1145/3528223.3530099](https://doi.org/10.1145/3528223.3530099)
+# - I. Lux and L. Koblinger (1991). *Monte Carlo Particle Transport Methods: Neutron and Photon Calculations*. CRC Press. [doi:10.1201/9781351074834](https://doi.org/10.1201/9781351074834). A textbook on Monte Carlo transport and its tallies.
+# - T. Aila and S. Laine (2009). *Understanding the Efficiency of Ray Traversal on GPUs*. High Performance Graphics, 145–149. [doi:10.1145/1572769.1572792](https://doi.org/10.1145/1572769.1572792). The assignment of new items to idle threads.

@@ -1,56 +1,62 @@
-# title: Hard decisions
+# title: Discontinuities
 # number: 7
-# summary: Relaxation and straight-through gradients
-# time: 50 minutes
+# summary: Relaxation and straight-through gradients for thresholds and other decisions
+# time: 60 minutes
 # needs: chapters 5 and 6
 # hardware: CPU
 # part: Making physics differentiable
 
 # %% [markdown]
-# Simulations are full of decisions. Is the signal above threshold? Did the particle hit the wall? Which bin does this value fall into?
+# A detector registers a signal only above a threshold, a particle reflects when it reaches a wall, and a histogram assigns each value to one bin. Such decisions make the result of a simulation discontinuous, and automatic differentiation returns a derivative of zero for a parameter that acts only through them.
 #
-# JAX gives all of them a gradient of **zero**. If the decision depends on randomness whose chances you know, the score function of chapter 6 already solves the problem. But often it doesn't help: the parameter isn't in the random part, the chances are unknown, or there are so many decisions that the noise is too large.
-#
-# Then we have to work on the decision itself. There are two common ways:
-#
-# - **Relaxation:** replace the hard decision with a smooth one.
-# - **Straight-through:** keep the hard decision, and use the smooth one only for the gradient.
+# If the decision depends on random numbers with known probabilities, the score function of chapter 6 gives an unbiased gradient. It is of no use, however, when the parameter does not enter the probabilities, when these are unknown, or when so many decisions occur that the variance becomes too large. This chapter treats the decision itself. We first derive the derivative of an expected decision, and then two approximations to it, called relaxation and straight-through.
 
 # %% setup
 
 # %% [markdown]
-# ## The method
+# ## The derivative of an expected decision
 #
-# Every yes-or-no decision can be written with a **margin** $m$, a number that says how far we are from the border. The answer is yes if it is positive:
+# Every decision between two outcomes can be expressed by a **margin** $m$, the signed distance from the threshold. The outcome is $H(m)$, where the step function $H$ is 1 for $m > 0$ and 0 otherwise. We consider a margin that depends on a parameter $\theta$ and on random numbers.
 #
-# $$
-# \text{decision} = H(m), \qquad H(m) = \begin{cases} 1 & m > 0 \\ 0 & m \le 0 \end{cases}
-# $$
-#
-# The step function $H$ is flat on both sides, so its slope is zero, and it jumps at the border. The average over many random cases is smooth, though. Its true derivative comes only from the cases **right at the border**:
+# For a single run, $H(m)$ is constant except where $m$ passes through zero. Its expectation is nevertheless a smooth function of $\theta$ if the margin has a continuous probability density $\rho(m)$. To write down the derivative we use the delta function, the derivative of $H$, which is defined by $\int \delta(m)\,h(m)\,dm = h(0)$. This gives
 #
 # $$
-# \frac{d}{d\theta}\,\text{average}[H(m)] = \text{average}\left[\delta(m)\,\frac{\partial m}{\partial \theta}\right].
+# \frac{d}{d\theta}\,\mathbb{E}[H(m)] = \mathbb{E}\!\left[\delta(m)\,\frac{\partial m}{\partial \theta}\right] = \rho(0)\;\mathbb{E}\!\left[\frac{\partial m}{\partial \theta}\,\Big|\,m = 0\right].
 # $$
 #
-# Here $\delta$ is an infinitely narrow and infinitely high peak at zero, with area 1. No sample ever lands exactly on it, and that is why autodiff returns zero.
+# The derivative is the density of samples at the threshold multiplied by the mean rate at which they cross it. This is the contribution of a jump to the general formula of chapter 2. A finite set of samples has, with probability one, no member exactly at $m = 0$, and therefore automatic differentiation of the sample mean returns zero.
 #
-# So we replace the peak by one with a **finite width** $T$. That is all relaxation does. It takes a smooth step, such as the sigmoid $\sigma(m/T)$, whose slope is such a peak:
+# ## Relaxation
+#
+# To estimate the density at the threshold from a finite number of samples, we have to include samples that are merely close to it. **Relaxation** does this by replacing the step function by a smooth function of finite width. A common choice is the sigmoid
 #
 # $$
-# \delta(m) \;\longrightarrow\; \frac{1}{T}\,\sigma'\!\left(\frac{m}{T}\right).
+# S\!\left(\frac{m}{\tau}\right), \qquad S(z) = \frac{1}{1 + e^{-z}}.
 # $$
 #
-# - A **wide** peak catches many cases, but also some that are far from the border: a systematic error, the **bias**.
-# - A **narrow** peak catches only a few cases: a large random error, the **spread**.
+# The width $\tau$ is called the **temperature**, and for $\tau \to 0$ we recover the step. The derivative of the relaxed decision with respect to $m$ is a peak of width $\tau$, height $1/(4\tau)$ and area 1, which takes the place of $\delta(m)$. A large $\tau$ includes samples far from the threshold and causes a bias. For a small $\tau$ only few samples contribute, each with a large value, and the variance is large.
 #
-# There are two ways to use it. **Relaxation** replaces the step itself, so the simulation changes too. **Straight-through** uses the smooth step only in the derivative.
+# The relaxed gradient is the exact gradient of the relaxed simulation. This simulation differs from the original one, because it permits intermediate outcomes between 0 and 1.
 #
-# ## Example: a sensor with a threshold
+# ## Straight-through gradients
 #
-# A sensor receives a signal plus some random noise. If the sum is above 1, it triggers. How often does it trigger, and how does that change with the strength of the signal?
+# The **straight-through** estimator (Bengio et al., 2013) keeps the original simulation and uses the relaxed decision only for the derivative. With `stop_gradient` from chapter 6 it can be written as
 #
-# Here, the margin is *signal + noise − 1*.
+# $$
+# H_\text{st}(m) = S\!\left(\frac{m}{\tau}\right) + \text{stop\_gradient}\!\left[H(m) - S\!\left(\frac{m}{\tau}\right)\right].
+# $$
+#
+# The value of this expression is $H(m)$. The bracket is treated as a constant, so the derivative is that of the first term. The value and the derivative now belong to different functions, and in general there is no loss function of which the result is the gradient. We return to the consequences when we fit a parameter.
+#
+# ## Example: a detector with a threshold
+#
+# A detector receives a signal of strength $a$ and adds electronic noise $z$, which follows a normal distribution. We measure both in units of the standard deviation of the noise. The detector triggers if the sum exceeds a threshold of 1, so the margin is $m = a + z - 1$. The trigger rate, by which we mean the probability of a trigger, and its derivative are known exactly:
+#
+# $$
+# \mathbb{E}[H(m)] = \Phi(a - 1), \qquad \frac{d}{da}\,\mathbb{E}[H(m)] = \rho(0) = \frac{1}{\sqrt{2\pi}}\,e^{-(a-1)^2/2},
+# $$
+#
+# where $\Phi$ is the cumulative distribution function of the standard normal distribution. The second equation follows from the general result with $\partial m/\partial a = 1$. For $a = 0.5$ the derivative is 0.3521. The code estimates both quantities from 100,000 samples.
 
 # %%
 def hard_step(margin):
@@ -58,7 +64,7 @@ def hard_step(margin):
 
 
 def trigger_rate(signal, key, step=hard_step, n=100_000):
-    """How often the sensor triggers in n tries."""
+    """Fraction of n samples in which the detector triggers."""
     noise = jax.random.normal(key, (n,))
     return jnp.mean(step(signal + noise - 1))
 
@@ -72,32 +78,24 @@ print("rate:     simulated %.4f   exact %.4f" % (trigger_rate(signal, key), exac
 print("gradient: JAX       %.4f   exact %.4f" % (jax.grad(trigger_rate)(signal, key), jax.grad(exact)(signal)))
 
 # %% [markdown]
-# The rate is right. But according to JAX, the signal doesn't matter at all, and there is no warning.
-#
-# ## Why the gradient is zero
-#
-# Take a single try and keep its noise fixed while you turn up the signal. The sensor stays silent, and at some point it triggers: a **step**. Averaging over a few tries gives a staircase. Only the average over all possible tries is smooth.
+# The trigger rate is correct, but the gradient is zero. Figure 7.1 shows the function that was differentiated. With the random numbers held fixed, the estimated rate is a staircase in $a$, and its slope is zero at every point except the jumps. More samples make the steps smaller but do not change the slope.
 
-# %% figure
+# %% figure Estimated trigger rate as a function of the signal strength for 1, 10 and 1,000 samples with fixed random numbers (blue), and its expectation (dashed). The estimates are piecewise constant, although their expectation is smooth.
 signals = jnp.linspace(-2, 4, 600)
 fig, axes = plt.subplots(1, 3, sharey=True)
 for ax, n in zip(axes, (1, 10, 1000)):
     rates = jax.vmap(lambda s: trigger_rate(s, jax.random.key(3), n=n))(signals)
     ax.plot(signals, exact(signals), color=GREY, ls="--", lw=1.4)
     ax.plot(signals, rates, color=BLUE)
-    ax.set(title=f"{n:,} tr{'ies' if n > 1 else 'y'}", xlabel="signal")
+    ax.set(title=f"{n:,} sample{'s' if n > 1 else ''}", xlabel="signal")
 axes[0].set_ylabel("trigger rate")
-axes[0].text(-1.9, 0.55, "all possible\ntries", color=INK, fontsize=9)
+axes[0].text(-1.9, 0.55, "expectation", color=INK, fontsize=9)
 plt.show()
 
 # %% [markdown]
-# `jax.grad` measures the slope of the blue curve at one point. That slope is zero everywhere except at the jumps, and a derivative doesn't see jumps. More tries only make the stairs smaller.
+# ## The score function as a reference
 #
-# So JAX is right about the code we wrote. But we wanted the slope of the dashed curve.
-#
-# ## First, the score function
-#
-# In this simple case we know the chances. The sum $x$ of signal and noise is normal, with the signal as its mean. So the score is $x - \text{signal}$, and we can use chapter 6:
+# In this example the probabilities are known, so we can apply chapter 6. The sum $x = a + z$ is normally distributed with mean $a$ and standard deviation 1, and its score is $x - a$.
 
 # %%
 x = signal + jax.random.normal(key, (100_000,))
@@ -106,65 +104,56 @@ print("score function: %.4f +- %.4f" % (estimates.mean(), estimates.std() / 100_
 print("exact:          %.4f" % jax.grad(exact)(signal))
 
 # %% [markdown]
-# No bias, and little noise for a single decision. If you can do this, do it. The rest of the chapter is for the cases where you can't. We keep the same example, because here we can compare with the exact answer.
+# The estimate is unbiased and has a relative standard error of about 0.5%. Where the probabilities are known and the decisions are few, this estimator is preferable to the approximations that follow. We keep the example because it allows us to compare them with an exact result.
 #
-# ## Relaxation
+# ## The relaxed detector
 #
-# Now we replace the step with a smooth one, the sigmoid:
-#
-# $$
-# \text{soft} = \sigma\!\left(\frac{\text{margin}}{T}\right), \qquad \sigma(z) = \frac{1}{1 + e^{-z}}
-# $$
-#
-# The **temperature** $T$ sets how soft the decision is. A margin of zero counts as half a trigger. With a small $T$, we are nearly back at the step.
-#
-# ::: exercise Exercise 1: relax the decision
-# Fill in the soft step. `jax.nn.sigmoid` is the function σ.
+# ::: exercise Exercise 1: The relaxed decision
+# Write a function that returns the relaxed decision for a given `margin` and temperature `tau`. The function `jax.nn.sigmoid` computes $S$.
 # :::
 
 # %% exercise
-def soft_step(margin, T):
+def soft_step(margin, tau):
     """Smooth version of `margin > 0`, between 0 and 1."""
     # GAP
     #~ return ...
     # SOLUTION
-    return jax.nn.sigmoid(margin / T)
+    return jax.nn.sigmoid(margin / tau)
     # END
 
 # %% check
 near = jnp.array([-0.1, 0.0, 0.1])
-check("half at zero", soft_step(0.0, 0.1), 0.5)
-check("more above it", soft_step(0.1, 0.1), 0.7311)
-check("hard for a small T", soft_step(near, 0.001), [0, 0.5, 1])
+check("1/2 at the threshold", soft_step(0.0, 0.1), 0.5)
+check("larger above the threshold", soft_step(0.1, 0.1), 0.7311)
+check("the step function for small tau", soft_step(near, 0.001), [0, 0.5, 1])
 
 # %% hint
-# The larger $T$ is, the less a given margin should matter. So the margin has to be compared with $T$.
+# The temperature sets the scale on which the margin is measured.
+
+# %% [markdown]
+# We now differentiate the relaxed trigger rate for three temperatures.
 
 # %%
-for T in (1.0, 0.3, 0.1):
-    soft = lambda margin: soft_step(margin, T)
-    print(f"T = {T}: gradient %.4f" % jax.grad(trigger_rate)(signal, key, soft))
+for tau in (1.0, 0.3, 0.1):
+    soft = lambda margin: soft_step(margin, tau)
+    print(f"tau = {tau}: gradient %.4f" % jax.grad(trigger_rate)(signal, key, soft))
 print("exact:   gradient %.4f" % jax.grad(exact)(signal))
 
 # %% [markdown]
-# The gradient is no longer zero, and it improves as $T$ gets smaller. So why not take a tiny $T$?
-#
-# ## Choosing the temperature
-#
-# Move the slider. On the left is the decision, on the right the gradient from 1,000 tries. The bar shows how much it scatters if you repeat everything with new noise.
+# The gradient is no longer zero, and it approaches the exact value as the temperature decreases. The variance, however, increases at the same time. Figure 7.2 shows both effects for estimates from 1,000 samples.
 
-# %% figure
+# %% figure Effect of the temperature $\tau$, which the slider changes. Left: hard decision (dashed) and relaxed decision (blue). Right: expected gradient as a function of $\tau$ (thin line), with the standard deviation of an estimate from 1,000 samples as a bar. The dashed line is the exact value.
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-one_run = jax.vmap(jax.grad(lambda s, noise, T: soft_step(s + noise - 1, T)), (None, 0, None))
-many = jax.scipy.stats.norm.ppf((jnp.arange(200_000) + 0.5) / 200_000)      # evenly spread noise
+one_run = jax.vmap(jax.grad(lambda s, noise, tau: soft_step(s + noise - 1, tau)), (None, 0, None))
+many = jax.scipy.stats.norm.ppf((jnp.arange(200_000) + 0.5) / 200_000)      # evenly spaced quantiles of the noise
 temperatures = np.geomspace(0.01, 3, 19)
-mean, spread = [], []
-for T in temperatures:
-    g = one_run(signal, many, T)
+mean, deviation = [], []
+for tau in temperatures:
+    g = one_run(signal, many, tau)
     mean.append(float(g.mean()))
-    spread.append(float(g.std() / 1000 ** 0.5))
+    deviation.append(float(g.std() / 1000 ** 0.5))
 
 x = np.linspace(-2, 2, 301)
 target = float(jax.grad(exact)(signal))
@@ -172,118 +161,107 @@ start = 9
 
 
 def moving(i):
-    T = temperatures[i]
-    return [go.Scatter(x=x, y=np.asarray(soft_step(x, T))),
-            go.Scatter(x=[T], y=[mean[i]], error_y=dict(type="data", array=[spread[i]], color=BLUE, thickness=2.5, width=7))]
+    tau = temperatures[i]
+    return [go.Scatter(x=x, y=np.asarray(soft_step(x, tau))),
+            go.Scatter(x=[tau], y=[mean[i]], error_y=dict(type="data", array=[deviation[i]], color=BLUE, thickness=2.5, width=7))]
 
 
 fig = make_subplots(1, 2, horizontal_spacing=0.13, subplot_titles=("decision", "gradient"))
 fig.add_scatter(row=1, col=1, x=[-2, 0, 0, 2], y=[0, 0, 1, 1], mode="lines", line=dict(color=GREY, dash="dash", width=1.5), name="hard")
 fig.add_scatter(row=1, col=1, x=x, y=moving(start)[0].y, mode="lines", line=dict(color=BLUE, width=2.5), name="relaxed")
 fig.add_scatter(row=1, col=2, x=temperatures[[0, -1]], y=[target, target], mode="lines", line=dict(color=GREY, dash="dash", width=1.5), name="exact")
-fig.add_scatter(row=1, col=2, x=temperatures, y=mean, mode="lines", line=dict(color=BLUE, width=1), opacity=0.4, name="average", hoverinfo="skip")
+fig.add_scatter(row=1, col=2, x=temperatures, y=mean, mode="lines", line=dict(color=BLUE, width=1.5), opacity=0.7, name="average", hoverinfo="skip")
 fig.add_scatter(row=1, col=2, x=[temperatures[start]], y=[mean[start]], mode="markers", marker=dict(color=BLUE, size=11),
                 error_y=moving(start)[1].error_y, name="estimate")
 fig.frames = [go.Frame(name=str(i), data=moving(i), traces=[1, 4]) for i in range(len(temperatures))]
 fig.update_xaxes(title="margin", row=1, col=1)
-fig.update_xaxes(title="temperature T", type="log", tickvals=[0.01, 0.1, 1], ticktext=["0.01", "0.1", "1"], range=[-2.15, 0.6], row=1, col=2)
+fig.update_xaxes(title="temperature τ", type="log", tickvals=[0.01, 0.1, 1], ticktext=["0.01", "0.1", "1"], range=[-2.35, 0.6], row=1, col=2)
 fig.update_yaxes(range=[0, 0.5], row=1, col=2)
 fig.add_annotation(row=1, col=2, x=np.log10(1.6), y=target, text="exact", showarrow=False, yshift=11, font=dict(color=INK))
 fig.update_layout(
     template="plotly_white", height=390, margin=dict(l=40, r=15, t=40, b=45), showlegend=False,
     font=dict(color=INK, size=13),
-    sliders=[dict(active=start, currentvalue=dict(prefix="T = "), pad=dict(t=45), steps=[
-        dict(label=f"{T:.2g}", method="animate", args=[[str(i)], dict(mode="immediate", frame=dict(duration=0, redraw=True), transition=dict(duration=0))])
-        for i, T in enumerate(temperatures)])])
+    sliders=[dict(active=start, currentvalue=dict(prefix="τ = "), pad=dict(t=45), steps=[
+        dict(label=f"{tau:.2g}", method="animate", args=[[str(i)], dict(mode="immediate", frame=dict(duration=0, redraw=True), transition=dict(duration=0))])
+        for i, tau in enumerate(temperatures)])])
 fig.show()
 
 # %% [markdown]
-# There are two kinds of error, and they pull in opposite directions:
+# At a large temperature the estimates agree closely with each other but not with the exact value, and more samples do not reduce this bias. At a small temperature they are centred on the exact value but scatter widely. The best temperature balances the two errors and therefore depends on the number of samples.
 #
-# - **Bias:** with a large $T$ the answer is steady but wrong. More tries do not help.
-# - **Spread:** with a small $T$ only the few tries with a margin close to zero contribute, each with a large value. The answer is right on average, but noisy.
-#
-# ::: exercise Exercise 2: find the best temperature
-# We repeat the experiment 200 times and get 200 estimates of the gradient. Compute their bias and their spread. Then look at the plot: how does the best temperature change with the number of tries?
+# ::: exercise Exercise 2: Bias and standard deviation
+# The code after this exercise repeats the experiment 200 times and passes the 200 estimates of the gradient to the function `errors`, together with the exact value. Complete the function so that it returns the bias and the standard deviation of the estimates. Then examine Figure 7.3. How does the best temperature change with the number of samples?
 # :::
 
 # %% exercise
 def errors(estimates, exact):
-    """Bias and spread of many estimates of the same number."""
+    """Bias and standard deviation of many estimates of the same number."""
     # GAP
     #~ bias = ...
-    #~ spread = ...
+    #~ deviation = ...
     # SOLUTION
     bias = jnp.mean(estimates) - exact
-    spread = jnp.std(estimates)
+    deviation = jnp.std(estimates)
     # END
-    return bias, spread
+    return bias, deviation
 
 # %% check
 three = jnp.array([1.0, 2.0, 3.0])
 check("bias", errors(three, 1.5)[0], 0.5)
-check("spread", errors(three, 1.5)[1], 0.8165)
+check("standard deviation", errors(three, 1.5)[1], 0.8165)
 
 # %% hint
-# The bias asks how far off the estimates are *on average*. The spread asks how much they differ *from each other*, which is a standard deviation. It doesn't involve the exact value.
+# The bias is the difference between the mean of the estimates and the exact value. The standard deviation measures how much the estimates differ from each other and does not involve the exact value.
 
-# %% figure
-def repeat(key, T, n):
-    soft = lambda margin: soft_step(margin, T)
+# %% figure Absolute bias, standard deviation and total error (the root of the sum of their squares) of the relaxed gradient, estimated from 200 repetitions. The dot marks the temperature with the smallest total error.
+def repeat(key, tau, n):
+    soft = lambda margin: soft_step(margin, tau)
     gradient = lambda k: jax.grad(trigger_rate)(signal, k, soft, n)
     return jax.vmap(gradient)(jax.random.split(key, 200))
 
 
 repeat = jax.jit(repeat, static_argnums=2)
-Ts = np.geomspace(0.01, 3, 16)
+taus = np.geomspace(0.01, 3, 16)
 fig, axes = plt.subplots(1, 2, sharey=True)
 for ax, n in zip(axes, (100, 10_000)):
-    keys = jax.random.split(jax.random.key(n), len(Ts))
-    bias, spread = np.array([errors(repeat(k, T, n), target) for k, T in zip(keys, Ts)]).T
-    total = np.sqrt(bias ** 2 + spread ** 2)
-    ax.loglog(Ts, np.abs(bias), color=BLUE, lw=1.4, label="bias")
-    ax.loglog(Ts, spread, color=ORANGE, lw=1.4, label="spread")
-    ax.loglog(Ts, total, color=INK, label="total")
-    ax.plot(Ts[total.argmin()], total.min(), "o", color=INK, ms=7)
-    ax.set(title=f"{n:,} tries", xlabel="temperature T")
+    keys = jax.random.split(jax.random.key(n), len(taus))
+    bias, deviation = np.array([errors(repeat(k, tau, n), target) for k, tau in zip(keys, taus)]).T
+    total = np.sqrt(bias ** 2 + deviation ** 2)
+    ax.loglog(taus, np.abs(bias), color=BLUE, lw=1.4, label="bias")
+    ax.loglog(taus, deviation, color=ORANGE, lw=1.4, label="standard deviation")
+    ax.loglog(taus, total, color=INK, label="total")
+    ax.plot(taus[total.argmin()], total.min(), "o", color=INK, ms=7)
+    ax.set(title=f"{n:,} samples", xlabel=r"temperature $\tau$")
 axes[0].set(ylabel="error of the gradient", ylim=(1e-4, 2))
 axes[1].legend(loc="upper center")
 plt.show()
 
-# %% answer What do you see?
-# With more tries, the best temperature (the dot) gets smaller. More tries reduce the spread but not the bias, so you can afford less blur.
-#
-# The left end of the blue curves is mostly noise: there the bias is too small to be measured with 200 repeats.
+# %% answer How does the best temperature change?
+# It decreases when the number of samples increases. More samples reduce the standard deviation but not the bias, so a smaller temperature becomes affordable. At the left end of the blue curves the bias is too small to be measured with 200 repetitions, and the points show statistical fluctuations.
 
 # %% [markdown]
-# There is no temperature that is right for every problem. $T$ is measured in the units of the margin, so compare it with **how much the margin varies**, which is about 1 here. A good start is between a tenth and a third of that. Then try values a factor of 3 apart, and see where the gradient stops changing before it becomes noisy.
+# The temperature has the units of the margin and must be compared with the standard deviation of the margin, which is 1 here. Values between a tenth and a third of it are a reasonable start. One then varies $\tau$ by factors of 3 and looks for a range in which the gradient no longer changes systematically but is not yet dominated by statistical errors.
 #
-# ## Straight-through
+# ## The straight-through detector
 #
-# Relaxation has a second problem. It changes not only the gradient but also **the simulation itself**, because it allows half a trigger:
+# The relaxation changes not only the gradient but also the simulated trigger rate:
 
 # %%
-print("hard:      rate %.4f" % trigger_rate(signal, key))
-for T in (0.3, 1.0):
-    print(f"T = {T}:   rate %.4f" % trigger_rate(signal, key, lambda m: soft_step(m, T)))
+print("hard decision:  rate %.4f" % trigger_rate(signal, key))
+for tau in (0.3, 1.0):
+    print(f"tau = {tau}:      rate %.4f" % trigger_rate(signal, key, lambda m: soft_step(m, tau)))
 
 # %% [markdown]
-# The straight-through trick avoids this. The simulation uses the hard decision, and the gradient comes from the soft one:
+# At $\tau = 1$ the relaxed rate is 0.398, whereas the correct rate is 0.309. The straight-through estimator avoids this error.
 #
-# $$
-# \text{result} = \text{soft} + \text{stop\_gradient}(\text{hard} - \text{soft})
-# $$
-#
-# `jax.lax.stop_gradient` returns its input unchanged but tells JAX to treat it as a constant.
-#
-# ::: exercise Exercise 3: straight-through
-# Write a step whose value is exactly 0 or 1, and whose gradient is that of `soft_step`.
+# ::: exercise Exercise 3: The straight-through decision
+# Complete the function, whose value must be exactly 0 or 1 and whose derivative must be that of `soft_step`. The variables `hard` and `soft` contain the two versions of the decision.
 # :::
 
 # %% exercise
-def straight_through(margin, T):
+def straight_through(margin, tau):
     hard = hard_step(margin)
-    soft = soft_step(margin, T)
+    soft = soft_step(margin, tau)
     # GAP
     #~ return ...
     # SOLUTION
@@ -292,19 +270,17 @@ def straight_through(margin, T):
 
 # %% check
 soft_slope = jax.grad(soft_step)(0.1, 0.3)
-check("hard value, no", straight_through(-0.1, 0.3), 0)
-check("hard value, yes", straight_through(0.1, 0.3), 1)
-check("soft gradient", jax.grad(straight_through)(0.1, 0.3), soft_slope)
+check("value 0 below the threshold", straight_through(-0.1, 0.3), 0)
+check("value 1 above the threshold", straight_through(0.1, 0.3), 1)
+check("derivative of the relaxed decision", jax.grad(straight_through)(0.1, 0.3), soft_slope)
 
 # %% hint
-# Add up the two terms as plain numbers: `soft + (hard - soft)` is `hard`. Which part must JAX not differentiate?
+# The formula was given in the section on straight-through gradients. `jax.lax.stop_gradient` must enclose the part that JAX should treat as a constant.
 
 # %% [markdown]
-# ## Does it matter? Fit something
+# ## Fitting the signal strength
 #
-# Now turn the question around. In an experiment, the sensor triggers 90% of the time. How strong is the signal? The right answer is 2.28.
-#
-# We follow the gradient of the squared difference, with new noise in every step.
+# Suppose that the detector is observed to trigger in 90% of all cases, and that we want to infer the signal strength. The exact answer is $a = 1 + \Phi^{-1}(0.9) = 2.28$. We minimise the squared difference between the simulated and the observed rate by gradient descent, with 4,000 new samples in every step, and compare the two methods at the same temperature $\tau = 0.5$.
 
 # %%
 def fit(step, start=0.5, steps=300, learning_rate=2.0):
@@ -319,8 +295,7 @@ def fit(step, start=0.5, steps=300, learning_rate=2.0):
     _, path = jax.lax.scan(update, start, keys)
     return path
 
-
-# %% figure
+# %% figure Signal strength during a fit to a trigger rate of 90%, with $\tau = 0.5$ for both methods. The relaxed fit converges to a shifted value.
 truth = 1 + jax.scipy.stats.norm.ppf(0.9)
 fig, ax = plt.subplots()
 for step, color, name in ((lambda m: soft_step(m, 0.5), BLUE, "relaxed"),
@@ -328,75 +303,74 @@ for step, color, name in ((lambda m: soft_step(m, 0.5), BLUE, "relaxed"),
     path = fit(step)
     ax.plot(path, color=color, label=name)
     print(f"{name:17} ends at {path[-100:].mean():.2f}")
-ax.axhline(truth, color=INK, ls="--", lw=1.2, label="true value")
-ax.set(xlabel="step", ylabel="signal", title="fits with T = 0.5")
+ax.axhline(truth, color=INK, ls="--", lw=1.2, label="exact value")
+ax.set(xlabel="optimisation step", ylabel="signal strength")
 ax.legend(loc="lower right")
 plt.show()
 
 # %% [markdown]
-# With the same temperature, the relaxed fit ends at the **wrong value**: it matches the data with a simulation that allows half a trigger. The straight-through fit ends at the right one, although its gradient is just as biased.
+# Figure 7.4 shows that the relaxed fit converges to 2.71, the value at which the *relaxed* simulation triggers in 90% of all cases. The straight-through fit converges to 2.28, although its gradient has the same kind of bias. The reason is the factor $r - 0.9$ in the gradient of the loss, where $r$ is the simulated rate. With straight-through $r$ is the rate of the original simulation, so the gradient vanishes where this simulation agrees with the data. The bias in the other factor changes the speed of convergence but not the position of this point.
 #
-# How can a wrong gradient lead to the right answer? The fit stops when the simulation agrees with the data, and with straight-through that is the *hard* simulation. The gradient only has to point the right way. It sets how fast we get there, not where we end up.
+# The argument also holds for several parameters, provided that some choice of them reproduces the data exactly. If none does, some differences between model and data remain at the best fit, and a biased gradient shifts the result.
 #
-# This isn't a guarantee. It works here because there is one parameter and the data can be matched exactly. With several parameters, or data that no setting can match, a biased gradient can stop in the wrong place.
+# ## Other decisions and choice of method
 #
-# ## Other decisions
+# The same two methods apply to other discontinuous operations, once we have a smooth replacement:
 #
-# The same two ideas work for other lines of code. You only need a smooth stand-in for each:
-#
-# | Decision | Smooth stand-in |
+# | Operation | Relaxation |
 # |---|---|
-# | `x > a` | `sigmoid((x - a) / T)` |
-# | `argmax(scores)` | `softmax(scores / T)` |
-# | `round(x)`, `floor(x)` | `x` itself, used straight-through |
-# | which bin | share the value between neighbouring bins |
+# | `x > a` | `sigmoid((x - a) / tau)` |
+# | `one_hot(argmax(scores))` | `softmax(scores / tau)` |
+# | `round(x)`, `floor(x)` | `x`, used straight-through |
+# | assignment to a histogram bin | division of the value between neighbouring bins |
 # | `a and b` | `soft_a * soft_b` |
 #
-# ## Which one should I use?
+# The function `softmax` turns a list of numbers $s_i$ into the fractions $e^{s_i}/\sum_j e^{s_j}$, which are positive and add up to 1. `one_hot(i)` is a list with a 1 at position $i$ and zeros elsewhere.
 #
-# | | Score function (6) | Relaxed | Straight-through |
+# The three estimators of this chapter differ in what they require and in the error that they introduce:
+#
+# | | Score function | Relaxation | Straight-through |
 # |---|---|---|---|
-# | **You need** | the chances | a margin | a margin |
-# | **The simulation is** | exact | changed | exact |
-# | **The gradient is** | right, but noisy for many decisions | biased, or noisy | biased, or noisy |
-# | **A fit ends** | at the answer | at a shifted value | often at the answer |
-# | **Good for** | few decisions with known chances | smoothing a difficult loss | fitting to real data |
+# | **Requires** | probabilities | margin | margin |
+# | **Simulation** | unchanged | modified | unchanged |
+# | **Gradient** | unbiased; large variance for many decisions | biased | biased |
+# | **Result of a fit** | correct | shifted | correct if the data can be matched |
 #
-# Look for another method if:
+# Relaxation remains useful when a smooth loss makes a difficult optimisation easier. Neither approximation is suitable if the gradient itself is the result, for example for error bars. They also fail if an intermediate outcome has no meaning in the simulation, such as a mixture of two chemical reactions. If the probability of the decision is known as a formula, it is better to avoid the random decision altogether, as chapter 8 explains.
 #
-# - **You know the probability.** Here there is a formula, whose gradient is exact and free of noise. That is the idea of chapter 8.
-# - **Half an answer makes no sense**, such as a choice between two chemical reactions. Use the score function.
-# - **You need the gradient itself**, for an error bar for example, and not only a direction to follow.
-#
-# ## Go deeper
+# ## Further topics
 
-# %% deeper Relaxing a random choice: Gumbel-softmax
-# To choose one of several options with probabilities $p_i$, add independent Gumbel noise to each $\log p_i$ and take the largest. That gives exactly the right probabilities. The choice is now an `argmax`, so this chapter applies: replace it with a `softmax` at temperature $T$, with or without straight-through.
+# %% deeper Random choices between several options: Gumbel-softmax
+# To choose one of several options with probabilities $p_i$, we can add independent random numbers from the Gumbel distribution to the values $\log p_i$ and take the largest sum. This reproduces the probabilities exactly. The choice is now an `argmax` and can be relaxed with a `softmax`, with or without straight-through (Jang et al., 2017; Maddison et al., 2017):
 #
 # ```python
 # noise = jax.random.gumbel(key, log_p.shape)
-# soft_choice = jax.nn.softmax((log_p + noise) / T)
+# soft_choice = jax.nn.softmax((log_p + noise) / tau)
 # ```
 #
-# This has less noise than the score function, but a bias, and it needs a simulation that can handle a mixture of options.
+# The variance is usually smaller than that of the score function, but the gradient is biased, and the simulation must accept a mixture of options as input.
 
-# %% deeper Many decisions in a row
-# Here, each try made one decision. A simulation may make thousands, and each one can change what happens next, as in a neuron that fires and resets, or a ball that bounces.
-#
-# Then a small temperature is worse than noisy. The slope of a sharp sigmoid is large, and along the chain such slopes get multiplied. The gradient can grow until it is useless, or `nan`. So for long chains, a rather large temperature with straight-through is a better start. Neuroscientists, who train networks of firing neurons this way, call it a *surrogate gradient*.
+# %% deeper Many decisions in sequence
+# In our example each run made one decision. A simulation may make thousands, each of which influences the following ones, as in a neuron that fires and is reset. The derivative then contains products of many slopes of the relaxed step, which are of order $1/\tau$ close to the threshold. At a small temperature these products can grow until the gradient is useless or overflows. For long sequences a rather large temperature in combination with straight-through is a better start. In computational neuroscience, where networks of spiking neurons are trained in this way, the method is known as a *surrogate gradient* (Neftci et al., 2019).
 
-# %% deeper Why the best temperature shrinks so slowly
-# For small $T$, the sigmoid blurs the decision over a width of about $T$. To first order the blur cancels on both sides, so the **bias grows like $T^2$**.
+# %% deeper Scaling of the best temperature
+# For small $\tau$ the relaxation replaces $\rho(0)$ by an average of $\rho$ over a range of width $\tau$. The contributions linear in $m$ cancel because the peak is symmetric, and the bias is proportional to $\tau^2$. The fraction of samples that contribute is proportional to $\tau$, and each contributes a value of order $1/\tau$. The variance of one sample is therefore of order $\tau \cdot 1/\tau^2 = 1/\tau$, and that of the mean over $N$ samples is of order $1/(N\tau)$.
 #
-# The share of tries with a margin close enough to zero to contribute is proportional to $T$, and each contributes a value of about $1/T$. So the variance of one try is about $T \cdot 1/T^2 = 1/T$, and that of $N$ tries is $1/(NT)$.
-#
-# The squared total error is therefore $a\,T^4 + b/(NT)$, which is smallest at
+# The mean squared error has the form $\alpha\,\tau^4 + \beta/(N\tau)$ with constants $\alpha$ and $\beta$, and is smallest at
 #
 # $$
-# T \propto N^{-1/5}.
+# \tau \propto N^{-1/5}.
 # $$
 #
-# With 100 times more tries, the best temperature drops by a factor of only $100^{1/5} \approx 2.5$. Compare this with your plot from exercise 2.
+# With 100 times as many samples, the best temperature decreases only by a factor of $100^{1/5} \approx 2.5$. Compare this with Figure 7.3.
 
-# %% deeper Lowering the temperature during a fit
-# A common recipe is to start a relaxed fit with a large $T$, where the loss is smooth, and to lower it step by step. The early steps get you near the answer and the later ones remove the bias. Change `fit` so that $T$ goes from 1 to 0.05. Does the relaxed fit now end at the true value?
+# %% deeper Decreasing the temperature during a fit
+# A relaxed fit can start with a large temperature, at which the loss is smooth, and decrease it step by step. The first steps approach the solution, and the later ones reduce the bias. Change `fit` so that $\tau$ decreases from 1 to 0.05 during the relaxed fit. How close does it come to the exact value?
+
+# %% [markdown]
+# ## References
+#
+# - Y. Bengio, N. Léonard, A. Courville (2013). *Estimating or Propagating Gradients Through Stochastic Neurons for Conditional Computation*. [arXiv:1308.3432](https://arxiv.org/abs/1308.3432). The straight-through estimator.
+# - E. Jang, S. Gu, B. Poole (2017). *Categorical Reparameterization with Gumbel-Softmax*. ICLR. [arXiv:1611.01144](https://arxiv.org/abs/1611.01144)
+# - C. J. Maddison, A. Mnih, Y. W. Teh (2017). *The Concrete Distribution: A Continuous Relaxation of Discrete Random Variables*. ICLR. [arXiv:1611.00712](https://arxiv.org/abs/1611.00712)
+# - E. O. Neftci, H. Mostafa, F. Zenke (2019). *Surrogate Gradient Learning in Spiking Neural Networks*. IEEE Signal Processing Magazine 36(6). [doi:10.1109/MSP.2019.2931595](https://doi.org/10.1109/MSP.2019.2931595)

@@ -1,72 +1,70 @@
-# title: More devices
+# title: Multiple devices
 # number: 18
-# summary: Split the runs, then combine the results
+# summary: Data parallelism with sharding and all-reduce
 # time: 45 minutes
 # needs: chapters 5 and 17
-# hardware: CPU (it pretends to have 8 devices)
+# hardware: CPU (simulates 8 devices)
 # part: Sparsity and scale
 
 # %% [markdown]
-# If one GPU isn't enough, use several. For most differentiable simulations this is easier than it sounds, because the result is an **average over independent runs**: each device computes some of the runs, and at the end we average.
+# Many of the quantities in this course are averages over independent samples, and their statistical error decreases only as the square root of the number of samples. If a single processor cannot compute enough of them, several can share the work. This is comparatively simple, because processors that work on independent samples have to exchange nothing but their results.
 #
-# In this chapter you will do that, and meet the most common mistake: devices that all compute the same random numbers.
+# This chapter shows how to distribute samples and their gradients over several GPUs or other **devices**, as JAX calls the processors on which it runs. No such hardware is needed to follow it, because JAX can treat an ordinary CPU as eight separate devices.
 
 # %% setup
 
 # %% [markdown]
-# ## The method
+# ## Data parallelism
 #
-# Most of our results are averages over $N$ independent runs. An average can be split into parts. With $D$ devices, each one computes $N/D$ runs, and we average the averages:
+# Let $A$ be the mean of $N$ samples, each computed from the parameters $\theta$ and its own random numbers $z_i$. We distribute the samples evenly over $D$ devices, so that each computes $N/D$ of them:
 #
 # $$
 # A = \frac{1}{N}\sum_{i=1}^{N} f(\theta, z_i)
-# = \frac{1}{D}\sum_{d=1}^{D} \underbrace{\frac{D}{N}\sum_{i \text{ on } d} f(\theta, z_i)}_{\text{device } d}.
+# = \frac{1}{D}\sum_{d=1}^{D} A_d, \qquad
+# A_d = \frac{D}{N}\sum_{i \text{ on device } d} f(\theta, z_i).
 # $$
 #
-# The derivative of a sum is the sum of the derivatives. So the **gradient splits in the same way**:
+# The total mean is the mean of the partial means $A_d$. Differentiation is linear, so the gradient is distributed in the same way:
 #
 # $$
-# \nabla A = \text{average over the devices of } \nabla A_d.
+# \nabla A = \frac{1}{D}\sum_{d=1}^{D} \nabla A_d.
 # $$
 #
-# This is called **data parallelism**. Every device has a copy of the parameters $\theta$ and its own share of the runs. They only have to talk once, to add up the results. The operation is called *all-reduce*: everybody contributes a number, and everybody gets the sum.
+# This scheme is called **data parallelism**. Every device holds a copy of the parameters and its own part of the samples or data. At the end, the partial results are added, and every device receives the sum. This operation is known as an **all-reduce**. In a fit, all devices then take the same step, so their copies of the parameters remain equal.
 #
-# Three things must be right:
+# If the calculation takes the time $W$ on one device and the all-reduce takes the time $c$, then $D$ devices need about $W/D + c$. The gain is nearly a factor of $D$ as long as each device computes for much longer than it communicates.
 #
-# 1. **Independent random numbers.** Each device needs its own $z_i$.
-# 2. **The correct weights.** If the devices have different numbers of runs, add up sums and counts, and divide at the end.
-# 3. **The parameters stay the same everywhere.** They do if every device takes the same step, with the common gradient.
+# For a correct result, the samples on different devices must be independent, and the partial means must be combined with the correct weights. We will return to both conditions.
 #
-# How much faster does it get? If the communication takes the time $c$ and all runs together take the time $W$ on one device, then $D$ devices need about $W/D + c$. So it pays off as long as each device has much more to compute than to communicate.
+# ## Eight devices on one CPU
 #
-# ## Eight devices on your laptop
-#
-# You don't need a big computer to learn this. We ask JAX to treat the CPU as 8 separate devices. It isn't faster, since they share the same chip. But the code is exactly the one you would use for 8 GPUs.
+# The following setting makes JAX divide the CPU into 8 devices. Because they share the same processor, the calculation does not become faster, but the code is the same as for 8 GPUs.
 
 # %%
-jax.config.update("jax_num_cpu_devices", 8)      # must come before the first computation
+jax.config.update("jax_num_cpu_devices", 8)  # must come before the first computation
 devices = jax.devices("cpu")
 jax.config.update("jax_default_device", devices[0])
 print(len(devices), "devices")
 
-# %% answer It says 1 device?
-# This setting only works before JAX computes anything. Restart the notebook and run the cells from the top.
+# %% answer If the output shows only one device
+# The setting has an effect only before the first computation. Restart the notebook and run the cells from the top.
 
 # %% [markdown]
-# ## The simulation
+# ## Example: a spreading drop of ink
 #
-# We take the drop of ink from chapter 5. Each particle makes 100 random steps with a given width, and we measure the average of $x^2$. We know the answer: $100 \times \text{width}^2$, and so the gradient is $200 \times \text{width}$.
+# We return to the drop of ink from chapter 5. Each particle starts at $x = 0$ and makes 100 random steps, which are normally distributed with mean 0 and standard deviation $\sigma$. We measure the size of the drop by the mean squared displacement $\mathbb{E}[x^2]$. The variances of independent steps add, so the exact result is $100\,\sigma^2$ and its derivative is $200\,\sigma$. For $\sigma = 0.5$ these are 25 and 100.
 
 # %%
 STEPS = 100
 
 
-def one_run(width, key):
+def one_sample(width, key):
+    """Square of the final position of one particle. `width` is the standard deviation of a step."""
     return jnp.sum(width * jax.random.normal(key, (STEPS,))) ** 2
 
 
 def drop_size(width, keys):
-    return jnp.mean(jax.vmap(one_run, (None, 0))(width, keys))
+    return jnp.mean(jax.vmap(one_sample, (None, 0))(width, keys))
 
 
 keys = jax.random.split(jax.random.key(0), 80_000)
@@ -74,139 +72,155 @@ print("size:     %.2f   exact 25" % drop_size(0.5, keys))
 print("gradient: %.1f   exact 100" % jax.grad(drop_size)(0.5, keys))
 
 # %% [markdown]
-# ## The easy way: spread the data
+# ## Automatic parallelisation
 #
-# JAX can do nearly everything by itself. You only say how the **input** is spread over the devices. The compiler then places the computation where the data are, and adds the communication.
+# In many cases it is sufficient to tell JAX how the *input* is distributed. The compiler then places each part of the computation on the device that holds the data, and inserts the necessary communication.
 #
-# Two things are needed: a *mesh*, which gives the row of devices a name, and a *sharding*, which says which axis of the array is split along it.
+# The distribution of an array over devices is called its **sharding**. To describe it, we need two objects. A *mesh* arranges the devices in a grid and names its axes; ours has a single axis, `"samples"`. A *partition specification* states along which axis of the mesh each axis of the array is divided.
 #
-# ::: exercise Exercise 1: spread the keys
-# `jax.device_put(array, sharding)` puts an array where the sharding says. Spread the keys.
+# ::: exercise Exercise 1: Distributing the keys
+# The function `jax.device_put(array, sharding)` returns a copy of an array that is distributed as described by `sharding`. Apply it to the array `keys`, whose first axis runs over the samples, with the sharding `split`.
 # :::
 
 # %% exercise
 from jax.sharding import Mesh, NamedSharding, PartitionSpec
 
-mesh = Mesh(np.array(devices), ("runs",))
-split = NamedSharding(mesh, PartitionSpec("runs"))       # split the first axis
+mesh = Mesh(np.array(devices), ("samples",))
+# divide the first axis of the array
+split = NamedSharding(mesh, PartitionSpec("samples"))
 # GAP
-#~ spread_keys = ...
+#~ distributed_keys = ...
 # SOLUTION
-spread_keys = jax.device_put(keys, split)
+distributed_keys = jax.device_put(keys, split)
 # END
 
 # %% check
-check("all devices take part", len(spread_keys.sharding.device_set), 8)
-check("each has its share", spread_keys.addressable_shards[0].data.shape[0], 10_000)
+check("number of devices that hold a part", len(distributed_keys.sharding.device_set), 8)
+check("samples on the first device", distributed_keys.addressable_shards[0].data.shape[0], 10_000)
 
 # %% hint
-# The array is `keys`, and the sharding is called `split`.
+# The first argument is the array, the second one the sharding.
 
 # %%
 gradient = jax.jit(jax.grad(drop_size))
 print("one device:    %.4f" % gradient(0.5, keys))
-print("eight devices: %.4f" % gradient(0.5, spread_keys))
-for shard in spread_keys.addressable_shards[:3]:
-    print(shard.device, "holds the runs", shard.index[0].start, "to", shard.index[0].stop - 1)
+print("eight devices: %.4f" % gradient(0.5, distributed_keys))
+for shard in distributed_keys.addressable_shards[:3]:
+    print(shard.device, "holds the samples", shard.index[0].start, "to", shard.index[0].stop - 1)
 
 # %% [markdown]
-# The function didn't change at all, and the result is the same up to rounding. This is the best way to start.
+# The function did not have to be changed, and the result is the same. On other machines the last digits may differ, because the additions are carried out in a different order. This *automatic* parallelisation is the natural starting point.
 #
-# ## The explicit way: a program for each device
+# ## Programming each device
 #
-# Sometimes you want to decide yourself what each device does, for example if each one makes its own random numbers. `jax.shard_map` runs a function **once per device**. Inside, you only see your own part, and you talk to the others with a few operations:
+# Sometimes we want to decide ourselves what each device does, for example when each of them generates its own random numbers. With `jax.shard_map`, a function is executed once on every device and has access only to the data on that device. The devices communicate through a few operations, which refer to the name of the mesh axis. An empty `PartitionSpec()` means that an array is not divided, and every device holds a complete copy.
 #
-# - `jax.lax.psum(x, "runs")` adds up over all devices.
-# - `jax.lax.pmean(x, "runs")` averages over all devices.
-# - `jax.lax.axis_index("runs")` tells you which device you are.
+# The most important operations are:
+#
+# - `jax.lax.psum(x, "samples")` returns the sum of `x` over all devices.
+# - `jax.lax.pmean(x, "samples")` returns the mean of `x` over all devices.
+# - `jax.lax.axis_index("samples")` returns the number of the device, here from 0 to 7.
+#
+# In the first attempt, every device computes 1,000 samples, and `pmean` combines the results. For comparison, we compute 1,000 samples with the same key on a single device.
 
 # %%
 def on_all_devices(f):
-    """Run f(width, key) on each device. Its result must be the same everywhere."""
+    """Run f(width, key) on each device. Its result must be the same on all of them."""
     return jax.shard_map(f, mesh=mesh, in_specs=PartitionSpec(), out_specs=PartitionSpec())
 
 
-def careless(width, key, runs=1000):
-    keys = jax.random.split(key, runs)
-    return jax.lax.pmean(drop_size(width, keys), "runs")
+def same_key(width, key, samples=1000):
+    keys = jax.random.split(key, samples)
+    return jax.lax.pmean(drop_size(width, keys), "samples")
 
 
-print("8 devices: %.4f" % on_all_devices(careless)(0.5, jax.random.key(1)))
+print("8 devices: %.4f" % on_all_devices(same_key)(0.5, jax.random.key(1)))
 print("1 device:  %.4f" % drop_size(0.5, jax.random.split(jax.random.key(1), 1000)))
 
 # %% [markdown]
-# Eight times the work, and **exactly the same number**. All devices got the same key, so all of them computed the same runs. The average of eight copies is no better than one.
+# The eight devices did eight times as much work and obtained exactly the same number. All of them received the same key and simulated the same 1,000 particles, and the mean of eight identical values is no more precise than one of them.
 #
-# This mistake is easy to make and hard to notice, because the result is not wrong. It is just not more precise, and an error bar that counts 8,000 runs is too small.
+# This mistake is difficult to notice, because the result is not biased. Its statistical error is larger than it should be, and a standard error computed for 8,000 samples would be too small by a factor of $\sqrt{8} \approx 2.8$.
 #
-# ::: exercise Exercise 2: a key for each device
-# Make a different key on each device. `jax.random.fold_in(key, number)` mixes a number into a key.
+# ::: exercise Exercise 2: Independent keys
+# The function `jax.random.fold_in(key, number)` returns a new key that depends on `key` and on an integer. Use it to give each device its own `key`. The variable `device` contains the number of the device.
 # :::
 
 # %% exercise
-def careful(width, key, runs=1000):
-    device = jax.lax.axis_index("runs")
+def own_key(width, key, samples=1000):
+    device = jax.lax.axis_index("samples")
     # GAP
     #~ key = ...
     # SOLUTION
     key = jax.random.fold_in(key, device)
     # END
-    keys = jax.random.split(key, runs)
-    return jax.lax.pmean(drop_size(width, keys), "runs")
+    keys = jax.random.split(key, samples)
+    return jax.lax.pmean(drop_size(width, keys), "samples")
 
 # %% check
 key = jax.random.key(1)
 by_hand = [float(drop_size(0.5, jax.random.split(jax.random.fold_in(key, d), 1000))) for d in range(8)]
-check("eight different parts", on_all_devices(careful)(0.5, key), np.mean(by_hand))
+check("the mean of eight independent parts", on_all_devices(own_key)(0.5, key), np.mean(by_hand))
 
 # %% hint
-# `device` is the number of this device, from 0 to 7.
+# Combine the common key with the number of the device.
 
 # %% [markdown]
-# Let's see what the additional runs bring. We repeat each version 100 times and look at the scatter:
+# To see the effect on the statistical error, we repeat both versions 100 times with different keys and compute the standard deviation of the results.
 
 # %%
 repeats = jax.random.split(jax.random.key(2), 100)
-for name, f in (("careless", careless), ("careful", careful)):
+for name, f in (("same key", same_key), ("own keys", own_key)):
     f = jax.jit(on_all_devices(f))
-    results = np.array([float(f(0.5, k)) for k in repeats])      # float() waits for each result
-    print(f"{name:9} {results.mean():.2f} +- {results.std():.2f}")
+    # float() waits for each result
+    results = np.array([float(f(0.5, k)) for k in repeats])
+    print(f"{name}: mean {results.mean():.2f}, standard deviation {results.std():.2f}")
 
 # %% [markdown]
-# With 8 times more independent runs, the scatter should be $\sqrt{8} \approx 2.8$ times smaller. Only the careful version gets there.
+# Both versions have the correct mean within the errors. For a single sample, $x^2$ has the standard deviation $\sqrt{2} \times 25 \approx 35$, so we expect $35/\sqrt{1000} \approx 1.1$ for 1,000 independent samples and $35/\sqrt{8000} \approx 0.4$ for 8,000. The measured values show that the first version uses only 1,000 independent samples, while the second uses all 8,000.
 #
 # ## The gradient
 #
-# Take the gradient of the **whole** function, from the outside. JAX knows how to differentiate the communication:
+# The functions `psum` and `pmean` are linear operations, which JAX can differentiate. We can therefore apply `jax.grad` from the outside, to the function that already combines the results of all devices.
 
 # %%
-g = jax.jit(jax.grad(on_all_devices(careful)))
-print("gradient: %.1f   exact 100" % np.mean([float(g(0.5, k)) for k in repeats[:20]]))
+g = jax.jit(jax.grad(on_all_devices(own_key)))
+gradients = np.array([float(g(0.5, k)) for k in repeats[:20]])
+print("gradient: %.1f +- %.1f   exact 100" % (gradients.mean(), gradients.std(ddof=1) / 20 ** 0.5))
 
 # %% [markdown]
 # ::: warning
-# Averages of averages are only right if every device has the **same number** of runs. If not, add up the sums and the counts separately with `psum`, and divide at the end. The same is true if some runs don't count, for example because they failed.
+# The unweighted mean of the device means equals the mean of all samples only if every device has the same number of samples. Otherwise it is less precise than it could be, and it is biased if the number of valid samples depends on their result, for example because failed simulations are discarded. In these cases, add up the sums and the numbers of samples separately with `psum`, and divide at the end.
 # :::
 #
-# ## What does it cost?
+# ## What to distribute
 #
-# The communication here is tiny: one number per device, or one gradient. So the time for the runs is divided by the number of devices, almost perfectly. This is why you should **split the runs before you split anything else.**
+# With data parallelism, the devices exchange one number for the result and one array of the size of $\theta$ for the gradient, once per evaluation. Other ways of dividing the work need more communication:
 #
-# | What to split | Communication | When |
+# | What is divided | Communication | When it is used |
 # |---|---|---|
-# | the runs, or the data | one sum at the end | first choice, if one run fits on a device |
-# | the parameters | with each use | very large models |
-# | the space | the borders, in each step | if even one run doesn't fit |
+# | the samples or the data | one sum per evaluation | whenever a single sample fits on one device |
+# | the parameters | in every operation that uses them | models whose parameters do not fit on one device |
+# | the simulated space | the boundary values, in every time step | simulations whose state does not fit on one device |
 #
-# ## Go deeper
-
-# %% deeper Split the space
-# If a single simulation is too large, give each device a part of the box. For a wave (chapter 17), each step needs the neighbouring points, so before each step the devices exchange their borders with `jax.lax.ppermute`. These borders are called **halos**. The larger the part, the smaller its border in comparison.
+# The first is therefore the usual choice, and the others are used only where the memory of one device is too small.
 #
-# The backward pass does the same exchange in the other direction, and JAX derives it for you. If you use automatic sharding, the compiler can often find the exchange for `jnp.pad`, `jnp.roll` and convolutions on its own.
+# ## Further topics
 
-# %% deeper Several machines
-# With several computers, each one runs the same program. At the beginning, call `jax.distributed.initialize()`. After that, `jax.devices()` shows all devices of all machines, and the code in this chapter stays the same. Only print and save on one of them: `if jax.process_index() == 0`.
+# %% deeper Domain decomposition
+# If a single simulation is too large for one device, the simulated space can be divided into parts. In the wave equation of chapter 17, each step needs the neighbouring points, so the devices have to exchange the values along their common boundaries before each step, for example with `jax.lax.ppermute`. These additional rows of points are called a *halo*. The communication is proportional to the surface of a part and the computation to its volume, so large parts are more efficient. Plimpton (1995) compares this *domain decomposition* with other methods for molecular dynamics.
+#
+# In the backward pass, the same exchange takes place in the opposite direction, and JAX derives it from the forward program.
 
-# %% deeper Is it really faster?
-# Measure with the same work on 1, 2, 4 and 8 real devices. If the time doesn't fall as expected, the usual reasons are: a part that isn't split, uneven work (chapter 16), data that still come from one place, or a problem that is too small.
+# %% deeper Several computers
+# If the devices are distributed over several computers, each computer runs a copy of the same program. It begins with a call to `jax.distributed.initialize()`, after which `jax.devices()` lists the devices of all computers. Each process can create and read only the parts of an array that lie on its own devices. Output should be written by only one of them, which can be selected with `if jax.process_index() == 0`.
+
+# %% deeper Measuring the speed-up
+# To test how well a program makes use of several real devices, measure the time for the same total work on 1, 2, 4 and 8 of them. If it decreases more slowly than expected, common causes are a part of the program that is not divided, uneven work (chapter 16), data that are all loaded through a single device, or a problem that is too small.
+
+# %% [markdown]
+# ## References
+#
+# - JAX documentation. [Distributed arrays and automatic parallelization](https://docs.jax.dev/en/latest/parallel.html). Describes automatic, explicit and manual parallelisation.
+# - Y. Xu et al. (2021). *GSPMD: General and Scalable Parallelization for ML Computation Graphs*. [arXiv:2105.04663](https://arxiv.org/abs/2105.04663). How the compiler divides a program according to the sharding of its inputs.
+# - S. Plimpton (1995). *Fast Parallel Algorithms for Short-Range Molecular Dynamics*. Journal of Computational Physics 117, 1–19. [doi:10.1006/jcph.1995.1039](https://doi.org/10.1006/jcph.1995.1039)

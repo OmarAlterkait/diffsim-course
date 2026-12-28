@@ -1,215 +1,215 @@
-# title: Moving edges
+# title: Moving boundaries
 # number: 9
-# summary: Count what the edge sweeps over
+# summary: Boundary terms and changes of variables for parameter-dependent domains
 # time: 45 minutes
 # needs: chapters 5 to 7
 # hardware: CPU
 # part: Making physics differentiable
 
 # %% [markdown]
-# Sometimes the parameter **moves a border**: the size of a lens, the position of a wall, the shape of a wing. Then things near the border change from outside to inside.
+# In a design problem we may want to know how much light passes through a hole if we make it a little larger. The result is an integral over a region, and the boundary of the region depends on the parameter. When the boundary moves, some points change from outside to inside. Differentiating the integrand at fixed points misses this contribution, which is the third term of the general formula in chapter 2.
 #
-# Automatic differentiation doesn't see this. It looks at what happens to each point, and no point changes a little; a few of them suddenly change sides. In this chapter you will see what is missing, and two ways to get it back.
+# The relaxation of chapter 7 would apply here, at the cost of a bias. We can do better, because we usually know where the boundary is and how it moves. This chapter derives the missing term and presents two unbiased ways to compute it.
 
 # %% setup
 
 # %% [markdown]
-# ## The method
+# ## Differentiating an integral over a moving region
 #
-# Many results are an integral, a sum over a region: all light in an opening, all force on a wing, all particles in a box. If the parameter $\theta$ changes, two things can happen: the **values** inside change, and the **edge** of the region moves. The full derivative has a part for each:
-#
-# $$
-# \frac{d}{d\theta} \int_{\text{inside}} f \;=\; \underbrace{\int_{\text{inside}} \frac{\partial f}{\partial \theta}}_{\text{the values change}} \;+\; \underbrace{\int_{\text{edge}} f \times v}_{\text{the edge moves}}
-# $$
-#
-# Here $v$ is the speed of the edge, counted outwards: how far it moves if $\theta$ changes by one unit. In one dimension this is the *Leibniz rule*, in general the *Reynolds transport theorem*.
-#
-# Autodiff looks at fixed points and asks how their values change. So it finds the first part and **misses the second**. There are two general ways to get it back:
-#
-# 1. **Add the edge.** Put points on the edge and compute the second integral directly.
-# 2. **Move the points.** Describe the region by a fixed one, and a map that stretches it: $x = g(\theta, z)$. Then the edge of the $z$-region doesn't move, and everything is in the values:
+# Let $\Omega(\theta)$ be the region of integration and $\partial\Omega$ its boundary. If $\theta$ increases by $d\theta$, a point of the boundary moves by some small vector. Only the component along the outward normal changes the region, since a displacement along the boundary maps the boundary onto itself. The **normal velocity** $v_n$ is this component per unit of $\theta$, positive where the region grows. A boundary element of size $dS$ then sweeps over the volume $v_n\,dS\,d\theta$, which contributes $f\,v_n\,dS\,d\theta$ to the integral. Together with the change of the integrand inside, we obtain
 #
 # $$
-# \int_{\text{inside}} f(x)\,dx = \int_{\text{fixed}} f\big(g(\theta, z)\big)\,\left|\frac{\partial g}{\partial z}\right| dz.
+# \frac{d}{d\theta} \int_{\Omega(\theta)} f_\theta(x)\,dx = \int_{\Omega(\theta)} \frac{\partial f_\theta}{\partial \theta}\,dx + \int_{\partial\Omega(\theta)} f_\theta\,v_n\,dS.
 # $$
 #
-# The last factor says how much the map stretches the area. Without it, the result is wrong.
+# In one dimension this is the *Leibniz rule*, and in general it is known as the *Reynolds transport theorem*; Flanders (1973) gives an accessible derivation. The second integral is the **boundary term**. It vanishes if the boundary does not move or if $f_\theta$ is zero there.
 #
-# The second part is zero if nothing moves, or if $f$ is zero at the edge.
+# A Monte Carlo estimate draws points at fixed positions and tests which of them lie inside. Automatic differentiation of this program returns only the first integral. If $f_\theta$ depends on $\theta$ as well, the result is a plausible number from which a part is missing, and this is harder to notice than a gradient of zero.
 #
-# ## Example: light through a round opening
+# One way to obtain the complete derivative is to compute the boundary term separately, by sampling points on the boundary. The other is a **change of variables** that makes the region independent of $\theta$. We write $x = g(\theta, z)$, where $z$ runs over a fixed region $\Omega_0$ and $g(\theta, \cdot)$ maps $\Omega_0$ one-to-one onto $\Omega(\theta)$:
 #
-# Light falls on a wall with a round hole of radius $r$. The light is brightest a little to the right of the centre. How much gets through, and how does that change if we open the hole wider?
+# $$
+# \int_{\Omega(\theta)} f_\theta(x)\,dx = \int_{\Omega_0} f_\theta\big(g(\theta, z)\big)\,\left|\det\frac{\partial g}{\partial z}\right| dz.
+# $$
 #
-# We throw random points on the wall and add up the brightness of those that land in the hole.
+# The Jacobian determinant is the factor by which the map changes volumes. No boundary moves on the right-hand side, so automatic differentiation is correct if $f_\theta$ is continuous inside the region. This is the idea of reparameterisation from chapter 5, applied to the points of a region.
+#
+# ## Example: light through a circular aperture
+#
+# A beam of light falls on a screen with a circular hole of radius $r$. We measure lengths in units of the beam width. The beam is centred at $x_0 = (0.5, 0)$, slightly to the right of the centre of the hole, and its intensity is $I(x) = e^{-|x - x_0|^2}$. The transmitted power and its derivative follow from the general formula, with $v_n = 1$ and an intensity that does not depend on $r$:
+#
+# $$
+# P(r) = \int_{|x| < r} I(x)\,dx, \qquad \frac{dP}{dr} = \int_{|x| = r} I(x)\,dS.
+# $$
+#
+# The code estimates $P$ with random points on a square screen of area 16. A sum over a fine polar grid serves as the exact value.
 
 # %%
-def brightness(x):
+def intensity(x):
     return jnp.exp(-jnp.sum((x - jnp.array([0.5, 0.0])) ** 2, -1))
 
 
-def light(radius, key, n=100_000):
-    x = jax.random.uniform(key, (n, 2), minval=-2, maxval=2)     # a wall of area 16
+def power(radius, key, n=100_000):
+    x = jax.random.uniform(key, (n, 2), minval=-2, maxval=2)     # a screen of area 16
     inside = jnp.sum(x ** 2, -1) < radius ** 2
-    return 16 * jnp.mean(jnp.where(inside, brightness(x), 0.0))
+    return 16 * jnp.mean(jnp.where(inside, intensity(x), 0.0))
 
 
 def exact(radius):
-    """The same on a fine, regular grid of circles."""
+    """The same integral on a fine polar grid."""
     a = jnp.linspace(0, 2 * jnp.pi, 400, endpoint=False)
     s = (jnp.arange(400) + 0.5) / 400
     x = radius * s[:, None, None] * jnp.stack([jnp.cos(a), jnp.sin(a)], -1)
-    return 2 * jnp.pi * radius ** 2 * jnp.mean(s[:, None] * brightness(x))
+    return 2 * jnp.pi * radius ** 2 * jnp.mean(s[:, None] * intensity(x))
 
 
 radius, key = 1.0, jax.random.key(0)
-print("light:    simulated %.3f   exact %.3f" % (light(radius, key), exact(radius)))
-print("gradient: JAX       %.3f   exact %.3f" % (jax.grad(light)(radius, key), jax.grad(exact)(radius)))
+print("power:    simulated %.3f   exact %.3f" % (power(radius, key), exact(radius)))
+print("gradient: JAX       %.3f   exact %.3f" % (jax.grad(power)(radius, key), jax.grad(exact)(radius)))
 
 # %% [markdown]
-# The question "is the point inside?" is a hard decision, so the gradient is zero. We could blur the edge as in chapter 7. But here we can do better, because we know exactly **where** the change happens.
+# The power is correct, but the gradient is zero. Here the boundary term is the entire derivative.
 #
-# ## What the edge sweeps over
-#
-# Open the hole by a tiny amount $dr$. The points in the middle don't care. What is new is a thin ring along the edge:
+# Figure 9.1 illustrates the two ways to recover it. In the left panel, a slightly larger hole adds a ring of width $dr$, while points in the interior are unaffected. In the right panel, all points move outwards with the boundary, and none of them crosses it.
 
-# %% figure
+# %% figure Two ways to account for a larger aperture, drawn over the intensity of the beam (blue). The dashed circle is the new edge. Left: the hole gains a thin ring, whose contribution is the boundary term. Right: the points move with the edge, so every point that was inside the old edge is inside the new one.
 fig, axes = plt.subplots(1, 2, figsize=(7.2, 3.5))
 grid = jnp.linspace(-1.7, 1.7, 200)
-wall = brightness(jnp.stack(jnp.meshgrid(grid, grid), -1))
+beam = intensity(jnp.stack(jnp.meshgrid(grid, grid), -1))
 angle = np.linspace(0, 2 * np.pi, 200)
+growth = 1.3
 for ax in axes:
-    ax.imshow(wall, extent=(-1.7, 1.7, -1.7, 1.7), origin="lower", cmap="Blues", vmax=1.3)
+    ax.imshow(beam, extent=(-1.7, 1.7, -1.7, 1.7), origin="lower", cmap="Blues", vmax=1.3)
     ax.plot(np.cos(angle), np.sin(angle), color=INK, lw=1.4)
+    ax.plot(growth * np.cos(angle), growth * np.sin(angle), color=INK, lw=1.2, ls="--")
     ax.set_aspect("equal")
     ax.grid(False)
     ax.set_xticks([])
     ax.set_yticks([])
-axes[0].fill(np.r_[1.18 * np.cos(angle), np.cos(angle[::-1])], np.r_[1.18 * np.sin(angle), np.sin(angle[::-1])], color=ORANGE, alpha=0.6, lw=0)
-axes[0].set_title("a wider hole adds a ring")
-points = jax.random.uniform(jax.random.key(2), (14, 2), minval=-0.7, maxval=0.7)
-axes[1].quiver(*points.T, *points.T, color=ORANGE, angles="xy", scale_units="xy", scale=2.2, width=0.008)
-axes[1].plot(*points.T, "o", color=ORANGE, ms=4)
-axes[1].set_title("or: all points move outwards")
+axes[0].fill(np.r_[growth * np.cos(angle), np.cos(angle[::-1])], np.r_[growth * np.sin(angle), np.sin(angle[::-1])], color=ORANGE, alpha=0.6, lw=0)
+axes[0].set_title("boundary term")
+turn = np.arange(16) * np.pi * (3 - 5 ** 0.5)                      # points that fill the disc evenly
+points = np.sqrt((np.arange(16) + 0.5) / 16) * np.stack([np.cos(turn), np.sin(turn)])
+axes[1].quiver(*points, *((growth - 1) * points), color=ORANGE, angles="xy", scale_units="xy", scale=1, width=0.009)
+axes[1].plot(*points, "o", color=ORANGE, ms=4)
+axes[1].set_title("change of variables")
 plt.show()
 
 # %% [markdown]
-# The light in the ring is its length times its width times the brightness **at the edge**. Divide by $dr$, and we have the gradient:
+# ## Sampling the boundary
+#
+# The integral over the circle is its length times the mean intensity on it,
 #
 # $$
-# \frac{dL}{dr} = \underbrace{2\pi r}_{\text{length of the edge}} \times \; \text{average brightness on the edge}
+# \frac{dP}{dr} = 2\pi r\;\mathbb{E}\big[I(x)\big], \qquad x \text{ uniform on the circle } |x| = r.
 # $$
 #
-# ::: exercise Exercise 1: the edge
-# Put random points **on the circle** and compute this formula.
+# ::: exercise Exercise 1: The boundary term
+# Complete the function so that it estimates $dP/dr$ for a given `radius`. The array `on_boundary` contains `n` random points on the circle, and `intensity(x)` returns the intensity at each point `x`.
 # :::
 
 # %% exercise
-def edge_gradient(radius, key, n=100_000):
+def boundary_gradient(radius, key, n=100_000):
     a = jax.random.uniform(key, (n,), maxval=2 * jnp.pi)
-    on_edge = radius * jnp.stack([jnp.cos(a), jnp.sin(a)], -1)
+    on_boundary = radius * jnp.stack([jnp.cos(a), jnp.sin(a)], -1)
     # GAP
     #~ return ...
     # SOLUTION
-    return 2 * jnp.pi * radius * jnp.mean(brightness(on_edge))
+    return 2 * jnp.pi * radius * jnp.mean(intensity(on_boundary))
     # END
 
 # %% check
-check("the gradient", edge_gradient(1.0, key), jax.grad(exact)(1.0), tol=0.02)
-check("for another radius", edge_gradient(0.3, key), jax.grad(exact)(0.3), tol=0.02)
+check("the gradient for radius 1", boundary_gradient(1.0, key), jax.grad(exact)(1.0), tol=0.02)
+check("the gradient for radius 0.3", boundary_gradient(0.3, key), jax.grad(exact)(0.3), tol=0.02)
 
 # %% hint
-# `brightness(on_edge)` gives the brightness at each of the points. Take the mean, and multiply by the length of the circle.
+# Estimate the expectation by the mean over the points `on_boundary`, and multiply it by the length of the circle.
 
 # %% [markdown]
-# ## The dangerous case
+# ## Changing variables
 #
-# In our example, the brightness doesn't depend on the radius. So the first part of the general formula is zero, the second is everything, and the mistake is easy to see.
-#
-# It is worse if there are **both** parts. Then autodiff gives a number that isn't zero and looks fine, but a part of it is missing.
-#
-# ## Move the points with the edge
-#
-# The second way avoids the edge altogether. If all points move outwards together with it, no point ever changes sides.
-#
-# Take points $z$ in a hole of radius 1, and stretch them: $x = r z$. They always stay inside. The map stretches every area by $r^2$:
+# For the second method we take the unit disc as the fixed region and the map $x = r z$. It scales both coordinates by $r$, so the Jacobian determinant is $r^2$. With points $z$ that are uniform in the unit disc, whose area is $\pi$,
 #
 # $$
-# L = \pi r^2 \times \text{average brightness of the points } r z
+# P(r) = \pi r^2\;\mathbb{E}\big[I(r z)\big].
 # $$
 #
-# ::: exercise Exercise 2: stretch the points
-# Compute the light in this way.
+# ::: exercise Exercise 2: The power after a change of variables
+# Complete the function so that it estimates $P$ for a given `radius`. The array `z` contains `n` random points in the unit disc. The derivative of the function is then computed with `jax.grad`.
 # :::
 
 # %% exercise
-def light_by_stretching(radius, key, n=100_000):
+def power_by_mapping(radius, key, n=100_000):
     key1, key2 = jax.random.split(key)
     a = jax.random.uniform(key1, (n,), maxval=2 * jnp.pi)
     s = jnp.sqrt(jax.random.uniform(key2, (n,)))
-    z = s[:, None] * jnp.stack([jnp.cos(a), jnp.sin(a)], -1)     # inside radius 1
+    z = s[:, None] * jnp.stack([jnp.cos(a), jnp.sin(a)], -1)  # uniform in the unit disc
     # GAP
     #~ x = ...
     #~ return ...
     # SOLUTION
     x = radius * z
-    return jnp.pi * radius ** 2 * jnp.mean(brightness(x))
+    return jnp.pi * radius ** 2 * jnp.mean(intensity(x))
     # END
 
 # %% check
-check("the light", light_by_stretching(1.0, key), exact(1.0), tol=0.02)
-check("its gradient", jax.grad(light_by_stretching)(1.0, key), jax.grad(exact)(1.0), tol=0.02)
+check("the power", power_by_mapping(1.0, key), exact(1.0), tol=0.02)
+check("its gradient", jax.grad(power_by_mapping)(1.0, key), jax.grad(exact)(1.0), tol=0.02)
 
 # %% hint
-# First stretch `z` by the radius. Then it is the area times the average brightness.
+# Compute the points $x$ first. The result is the mean intensity at these points, multiplied by the area of the hole.
 
 # %% [markdown]
-# Now plain `jax.grad` is right. The question "inside or outside?" has disappeared from the code.
+# The gradient is now correct without any treatment of the boundary, since the test whether a point lies inside no longer occurs in the code.
 #
-# ## Compare the noise
+# ## Comparison of the estimators
+#
+# We compare both methods with a relaxation as in chapter 7, which replaces the boundary by a sigmoid of width 0.1. Each estimate uses 1,000 points, and we compute the mean and the standard deviation over 200 repetitions.
 
 # %%
-def spread(gradient, repeats=200, n=1000):
+def statistics(gradient, repeats=200, n=1000):
     keys = jax.random.split(jax.random.key(1), repeats)
     g = jax.vmap(lambda k: gradient(radius, k, n))(keys)
     return g.mean(), g.std()
 
 
-def blurred(radius, key, n):
-    """Chapter 7: a soft edge."""
+def relaxed_power(radius, key, n):
+    """Relaxation of the boundary, as in chapter 7."""
     x = jax.random.uniform(key, (n, 2), minval=-2, maxval=2)
     distance = jnp.sqrt(jnp.sum(x ** 2, -1))
-    return 16 * jnp.mean(jax.nn.sigmoid((radius - distance) / 0.1) * brightness(x))
+    return 16 * jnp.mean(jax.nn.sigmoid((radius - distance) / 0.1) * intensity(x))
 
 
-print("exact       %.3f" % jax.grad(exact)(radius))
-for name, method in (("edge", edge_gradient), ("stretching", jax.grad(light_by_stretching)), ("blurring", jax.grad(blurred))):
-    print(f"{name:11} %.3f   spread %.3f" % spread(method))
+print("exact                %.3f" % jax.grad(exact)(radius))
+for name, method in (("boundary term", boundary_gradient), ("change of variables", jax.grad(power_by_mapping)), ("relaxation", jax.grad(relaxed_power))):
+    print(f"{name:20} %.3f   standard deviation %.3f" % statistics(method))
 
 # %% [markdown]
-# The first two find the answer, with little noise, since they use every point. Blurring is the easiest to add to existing code. But it is slightly off, which is its bias, and it has the most noise, because only the few points close to the edge contribute.
+# Boundary sampling and the change of variables agree with the exact derivative and have similar standard deviations, 0.053 and 0.059, because every point contributes to the estimate. The relaxation has a standard deviation of 0.162, since only points close to the boundary contribute, and its mean of 2.188 differs from the exact 2.279 by its bias.
 #
-# ## Which one should I use?
+# Which method is convenient depends on the geometry. Sampling the boundary leaves the simulation as it is, but we must be able to generate points on the boundary and to compute $v_n$. The change of variables requires a differentiable map that follows the boundary, and automatic differentiation does the rest. If neither is available, the relaxation can still be used, with a width chosen as described in chapter 7.
 #
-# | | Good | Difficult |
-# |---|---|---|
-# | **Points on the edge** | little noise; the simulation stays as it is | you must be able to find the edge and its speed |
-# | **Move the points** | plain autodiff works | you need a map that follows the edge |
-# | **Blur the edge** | always possible | bias and noise; choose a temperature |
-#
-# ## Go deeper
+# ## Further topics
 
-# %% deeper Any shape
-# For a general shape, describe the inside by a function $g(x, \theta)$ that is positive inside, zero on the edge and negative outside. A good choice is the distance to the edge. Then the edge moves outwards with the speed
+# %% deeper Boundaries of arbitrary shape
+# A region can be described by a *level-set function* $\phi(x, \theta)$ that is positive inside, zero on the boundary and negative outside. A point that stays on the boundary while $\theta$ changes satisfies $\phi(x(\theta), \theta) = 0$. Differentiating this equation, and using that the outward normal is $-\nabla_x\phi / |\nabla_x\phi|$, we find
 #
 # $$
-# \text{speed} = \frac{\partial g / \partial \theta}{|\nabla_x g|},
+# v_n = \frac{\partial \phi / \partial \theta}{|\nabla_x \phi|}.
 # $$
 #
-# and JAX can compute both derivatives. For the circle, $g = r - |x|$ and the speed is 1.
+# JAX can compute both derivatives. For the circular hole, $\phi = r - |x|$ gives $v_n = 1$.
 
-# %% deeper Edges that you can't see
-# When one object hides another, its outline is an edge too, and the outline depends on where you look from. This is the central problem of *differentiable rendering*. The solutions are the ones of this chapter: sample points on the outline, or move the rays so that they follow it. Finding the outline is the hard part.
+# %% deeper Differentiable rendering
+# When one object hides another, the image has a jump along the outline of the object in front, its *silhouette*. The silhouette depends on the position of the observer and of all objects, and finding it is the difficult part of *differentiable rendering*. The solutions correspond to the two methods of this chapter. Li et al. (2018) sample points on the edges, and Loubet et al. (2019) use a change of variables that follows them approximately. Bangaru et al. (2021) treat parametric discontinuities in general programs.
 
-# %% deeper Grazing
-# When a path just touches an edge, a tiny change of the parameter can move the point of contact by a lot. The gradient of such a run is huge. If this happens often enough, the average has an **infinite variance**: more runs don't make it more precise. You notice it when a few runs dominate the sum, and when the error bar doesn't shrink as it should. Then change the method, not the number of runs.
+# %% deeper Grazing incidence and infinite variance
+# When a path touches a boundary at a grazing angle, a small change of the parameter can move the point of contact by a large distance, and the contribution of this path to the gradient is very large. If such paths are frequent enough, the variance of the estimator is *infinite*. The estimate still converges to its expectation, but more slowly than $1/\sqrt{N}$, and the usual standard error is not a valid measure of its precision. A sign of this is that a few samples dominate the sum, and that the computed standard error does not decrease steadily with $N$. In that case a different estimator is needed.
+
+# %% [markdown]
+# ## References
+#
+# - H. Flanders (1973). *Differentiation Under the Integral Sign*. American Mathematical Monthly 80(6). [doi:10.2307/2319163](https://doi.org/10.2307/2319163)
+# - T.-M. Li, M. Aittala, F. Durand, J. Lehtinen (2018). *Differentiable Monte Carlo Ray Tracing through Edge Sampling*. ACM Transactions on Graphics 37(6). [doi:10.1145/3272127.3275109](https://doi.org/10.1145/3272127.3275109)
+# - G. Loubet, N. Holzschuch, W. Jakob (2019). *Reparameterizing Discontinuous Integrands for Differentiable Rendering*. ACM Transactions on Graphics 38(6). [doi:10.1145/3355089.3356510](https://doi.org/10.1145/3355089.3356510)
+# - S. P. Bangaru et al. (2021). *Systematically Differentiating Parametric Discontinuities*. ACM Transactions on Graphics 40(4). [doi:10.1145/3450626.3459775](https://doi.org/10.1145/3450626.3459775)

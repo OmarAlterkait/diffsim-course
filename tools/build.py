@@ -7,14 +7,14 @@ A chapter is a Python file, cut into cells by lines that start with "# %%":
     # %% [markdown]        text
     # %%                   code
     # %% setup             the shared setup, chapters/_setup.py
-    # %% figure            code that the web page folds away
+    # %% figure CAPTION    code that the web page folds away; the caption gets a number
     # %% exercise          code with a gap:  # GAP / #~ line for the reader / # SOLUTION / ... / # END
     # %% check             the test of the exercise before it; must fail on the gap and pass on the solution
     # %% hint              folded text after a check; the solution is added below it
     # %% answer TITLE      folded text
     # %% deeper TITLE      folded text
 """
-import argparse, copy, hashlib, inspect, linecache, os, re, shutil, subprocess, sys, zipfile
+import argparse, copy, hashlib, inspect, json, linecache, os, re, shutil, subprocess, sys, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -108,7 +108,7 @@ def exercise_box(text, web):
 
 def notebook(info, cells, web, run=None):
     """The reader's notebook, or with web=True the page (outputs come from the executed notebook `run`)."""
-    out, solution, outputs = [], None, iter(run.cells if run else [])
+    out, solution, outputs, figures = [], None, iter(run.cells if run else []), 0
     text = lambda s: out.append(new_markdown_cell(s))
 
     def close():
@@ -149,8 +149,15 @@ def notebook(info, cells, web, run=None):
                 cell.outputs = clean(copy.deepcopy(next(outputs).outputs))
                 names = {"setup": "Setup", "figure": "Code for this figure"}
                 if kind in names:
-                    cell.source = f'#| code-fold: true\n#| code-summary: "{names[kind]}"\n' + body
+                    options = {"code-fold": True, "code-summary": names[kind]}
+                    if title:
+                        options["fig-alt"] = title.replace("$", "").replace("\\", "")
+                    cell.source = "".join(f"#| {k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in options.items()) + body
             out.append(cell)
+            if kind == "figure" and title:
+                figures += 1
+                label = f"Figure {info['number']}.{figures}."
+                text(f"::: {{.figure-caption}}\n**{label}** {title}\n:::" if web else f"*{label}* {title}")
     close()
     nb = new_notebook(cells=out, metadata={"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}})
     for i, cell in enumerate(nb.cells):
@@ -158,13 +165,19 @@ def notebook(info, cells, web, run=None):
     return nb
 
 
+MISSING = ("this.parentElement.style.height='auto';this.insertAdjacentHTML('afterend',"
+           "'<style>.plotly-graph-div{display:none}</style><p><em>The interactive figure needs a script from "
+           "cdn.plot.ly, which could not be loaded. The next figure shows the same effect.</em></p>')")
+
+
 def clean(outputs):
-    """Plotly brings its own math library, which breaks the equations of the page."""
+    """Plotly brings its own math library, which breaks the equations of the page. If Plotly cannot be loaded, say so."""
     for output in outputs:
         html = output.get("data", {}).get("text/html")
         if html:
             html = re.sub(r"<script[^>]*mathjax[^>]*></script>", "", html, flags=re.I)
             html = re.sub(r"<script[^>]*>\s*(?:if \(window\.MathJax|import \"https://cdn\.plot).*?</script>", "", html, flags=re.S)
+            html = re.sub(r'(<script[^>]*src="https://cdn\.plot[^>]*)>', lambda m: f'{m[1]} onerror="{MISSING}">', html)
             output["data"]["text/html"] = html
     return outputs
 

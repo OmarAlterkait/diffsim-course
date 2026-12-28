@@ -1,20 +1,20 @@
 # Differentiable simulation
 
-A hands-on course on taking derivatives of simulations in JAX, from the first gradient to large, sparse simulations.
+An open course on gradients of scientific simulations in JAX: how to obtain them, test them, use them, and compute them efficiently for large problems.
 
 **Read it here: <https://omaralterkait.github.io/diffsim-course/>**
 
-You need Python with NumPy, calculus and a little probability. You don't need to know JAX.
+The course assumes Python with NumPy, calculus and basic probability, but no experience with JAX.
 
-Each chapter explains a method in general, then applies it to one example that you complete yourself. The exercises check themselves, and each has a hint and a full solution. On the website, every chapter has a button that opens its notebook in Colab, and one that downloads it.
+Each chapter presents a method in general form and then works through one example, whose key lines are left for the reader to write. Every exercise comes with a test, a hint and a full solution. On the website, each chapter can be opened in Colab or downloaded as a notebook.
 
 | Part | About |
 |---|---|
-| 1. Foundations | what a derivative of a simulation is, automatic differentiation, JAX, checking a gradient |
-| 2. Making physics differentiable | randomness, the score function, hard decisions, moving edges, solvers |
-| 3. Using gradients | fitting, likelihoods, second-order methods, uncertainty |
-| 4. Sparsity and scale | sparse interactions, uneven work, memory, several devices |
-| Extended cases | uneven loops with `tallymap`, your own GPU kernel |
+| 1. Foundations | classes of functions, automatic differentiation, JAX, testing a gradient |
+| 2. Making physics differentiable | reparameterisation, the score function, discontinuities, marginalisation, moving boundaries, implicit differentiation |
+| 3. Using gradients | fitting, likelihoods, second-order methods, uncertainty estimation |
+| 4. Sparsity and scale | sparse interactions, uneven workloads, memory, multiple devices |
+| Extended cases | uneven loops with `tallymap`, custom GPU kernels |
 
 ## Run the notebooks
 
@@ -32,7 +32,7 @@ python tools/build.py build --test 02_autodiff.py        # test a single chapter
 
 Every push to `main` builds and tests everything, and updates the website and the `notebooks` branch.
 
-Found a mistake, or something unclear? Please open an issue.
+Please report errors and unclear passages by opening an issue.
 
 ## Licence
 

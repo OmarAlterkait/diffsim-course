@@ -41,6 +41,28 @@ pre.sourceCode code, .cell-output pre code { font-size: 0.92em; }
 .part { background: $course-card; border-radius: 8px; padding: 1rem 1.2rem .3rem; }
 .part h3 { margin-top: 0; font-size: 1.1rem; }
 
+/* figure captions */
+.figure-caption { color: $course-quiet; font-size: .92rem; margin: -.3rem 0 1.4rem; }
+.figure-caption p { margin: 0; }
+
+/* buttons keep a distance when they wrap */
+main p:has(> .btn:first-child) { display: flex; flex-wrap: wrap; gap: .5rem .35rem; }
+
+/* wrapped code lines are as high as the others */
+pre > code.sourceCode > span { line-height: inherit; }
+pre > code.sourceCode > span:empty { height: 1.5em; }
+
+/* phones: only the page name at the top, narrower tables */
+@media (max-width: 767.98px) {
+  .quarto-secondary-nav .breadcrumb-item:not(:last-child) { display: none; }
+  .quarto-secondary-nav .breadcrumb-item::before { display: none; }
+}
+@media (max-width: 600px) {
+  main table { font-size: .92rem; }
+  main table td:first-child { min-width: 8.6rem; }
+  main table th, main table td { padding: .4rem .3rem; }
+}
+
 /* small things of the theme */
 details > summary { color: $course-quiet; }
 .quarto-color-scheme-toggle { transform: scale(1.35); margin-left: .5rem; }

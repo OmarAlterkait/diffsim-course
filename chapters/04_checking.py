@@ -1,67 +1,93 @@
-# title: Is my gradient right?
+# title: Testing a gradient
 # number: 4
-# summary: Check it before you trust it
-# time: 45 minutes
+# summary: Finite differences, common random numbers and statistical errors
+# time: 50 minutes
 # needs: chapters 2 and 3
 # hardware: CPU
 # part: Foundations
 
 # %% [markdown]
-# A wrong gradient rarely crashes. It gives you a number that looks fine, and a fit that ends in the wrong place. So we check every new gradient before we use it.
+# A wrong gradient rarely causes an error message. As we saw in chapter 2, a program can return zero, or a plausible number in which a term is missing, and a fit that uses this number ends in the wrong place. Every new gradient should therefore be tested before it is used.
 #
-# The check is always the same: change the parameter a little, run the simulation again, and compare. This sounds trivial, but there are two traps: **rounding** and **noise**. In this chapter you build a check that avoids both, and the rest of the course will rely on it.
+# The basic test is to change a parameter slightly, run the simulation again, and compare the change of the result with the gradient. In practice this comparison is limited by the finite precision of the computer and, for a random simulation, by statistical fluctuations. In this chapter we develop a test that takes both into account. We also introduce the statistical terms used in the rest of the course.
 
 # %% setup
 
 # %% [markdown]
-# ## The method
+# ## Finite differences
 #
-# The derivative is defined by a small change, so we can always check it with one:
-#
-# $$
-# f'(x) \approx \frac{f(x + h) - f(x - h)}{2h}.
-# $$
-#
-# This is a **central finite difference**. It has three sources of error, and it helps to know how each depends on the step $h$:
-#
-# | Error | Size | Gets worse if $h$ is |
-# |---|---|---|
-# | **Curvature:** the function isn't a straight line | $\sim h^2$ | large |
-# | **Rounding:** the computer keeps about 7 digits | $\sim 10^{-7}\,\lvert f\rvert / h$ | small |
-# | **Noise:** both runs have random errors $\sigma$ | $\sim \sigma / h$ | small |
-#
-# The first two balance at about $h \sim 0.01$ for 32-bit numbers. The third is usually the largest by far, and must be dealt with separately: by using the same random numbers in both runs.
-#
-# **Many parameters.** We don't need to check them one by one. Choose a random direction $v$ and change all parameters together along it:
+# The **central finite difference** approximates the derivative of a function $f$ at $x$ by
 #
 # $$
-# \frac{L(\theta + h v) - L(\theta - h v)}{2h} \approx \nabla L \cdot v.
+# f'(x) \approx \frac{f(x + h) - f(x - h)}{2h},
 # $$
 #
-# If one entry of the gradient is wrong, this number is almost surely wrong too. So two runs of the simulation test all of them.
+# with a small step $h$. Its error has two sources, which depend on $h$ in opposite ways.
 #
-# **With noise,** both sides are estimates. Then the question isn't "are they equal?" but "do they differ by more than their errors?"
+# The first is the **truncation error**. In the Taylor expansions of $f(x+h)$ and $f(x-h)$, the terms with $f$ and $f''$ are the same and cancel in the difference. The first term that remains is $\tfrac{h^2}{6} f'''(x)$, so the truncation error decreases as $h^2$ when $h$ becomes smaller. For a quadratic function it vanishes.
 #
-# ## Example: a noisy simulation
+# The second is the **round-off error**. A 32-bit number is stored with a relative error of up to $\varepsilon \approx 6 \times 10^{-8}$. The two values of $f$ are nearly equal, so their leading digits cancel, and the round-off errors remain. After division by $2h$ they contribute an error of about $\varepsilon\,|f|/h$, which increases when $h$ becomes smaller.
 #
-# A small object in a fluid loses speed by friction, and is kicked around by the molecules. We are interested in its average energy after some time, and in how it depends on the friction.
+# The total error is smallest somewhere in between. In 32-bit arithmetic this is at a step of about 0.005 if $f$, its derivatives and the parameter are of order one. If the parameter is much larger or smaller, the step should be scaled with it, and 1% of its size is a practical starting point. We then repeat the calculation with a step three times as large. If the two results differ by more than we can tolerate, the step is not yet in the right range.
+#
+# ## Random simulations
+#
+# The result of a random simulation is an expectation $A = \mathbb{E}[X]$, where $X$ is the result of a single run. We cannot compute $A$ exactly, but we can estimate it by the **sample mean** of $N$ independent runs,
+#
+# $$
+# \bar X = \frac{1}{N} \sum_{i=1}^{N} X_i.
+# $$
+#
+# A quantity such as $\bar X$, which is computed from random samples in order to approximate an unknown value, is called an **estimator**. The difference between its expectation and the true value is its *bias*, and an estimator without bias is *unbiased*. The sample mean is unbiased, since $\mathbb{E}[\bar X] = A$. A bias does not disappear when we average over more repetitions of the same estimate. An estimator that always returns 0, for example, does not fluctuate at all but has a large bias.
+#
+# The fluctuations of an estimator around its expectation are described by its *variance*. The variances of independent terms add, so $\mathrm{Var}[\bar X] = \mathrm{Var}[X]/N$. The square root of this quantity is the **standard error**,
+#
+# $$
+# \text{standard error} = \frac{\text{standard deviation of the samples}}{\sqrt{N}}.
+# $$
+#
+# To halve the standard error we need four times as many runs. All statistical errors in this course are standard errors, printed after the sign `+-`.
+#
+# The finite difference and the gradient are now both estimates, and we cannot expect them to be equal. We have to ask whether they differ by more than their standard errors allow.
+#
+# ## Example: a particle in a fluid
+#
+# A small particle moves through a fluid. Friction slows it down, and collisions with the molecules of the fluid change its velocity at random. In one dimension, its velocity $v$ follows the *Langevin equation*, which we simulate in time steps
+#
+# $$
+# v_{t+1} = v_t - \gamma\,v_t\,\Delta t + \sigma \sqrt{\Delta t}\;z_t .
+# $$
+#
+# Here $\gamma$ is the friction coefficient, $\sigma$ the strength of the collisions, and $z_t$ are independent standard normal numbers. The factor $\sqrt{\Delta t}$ has the same origin as for the gusts of wind in chapter 3. We ask for the expectation of $v^2$, which is proportional to the kinetic energy, after $T = 100$ steps, and for its derivative with respect to $\gamma$.
+#
+# For this model the answer can be calculated. Since $z_t$ is independent of $v_t$ and has expectation zero, squaring the equation and taking the expectation gives
+#
+# $$
+# \mathbb{E}[v_{t+1}^2] = a\,\mathbb{E}[v_t^2] + \sigma^2 \Delta t, \qquad a = (1 - \gamma\,\Delta t)^2.
+# $$
+#
+# Repeated $T$ times, this becomes a geometric series, with the sum $\mathbb{E}[v_T^2] = a^T v_0^2 + \sigma^2 \Delta t\,(1 - a^T)/(1 - a)$. The next cell defines the simulation and this exact result, and evaluates the latter at $\gamma = 1$.
 
 # %%
-STEPS, DT, KICK, START = 100, 0.02, 0.5, 2.0
+STEPS, DT, KICK, START = 100, 0.02, 0.5, 2.0  # T, time step, sigma, initial velocity
+
+
+def final_velocity(friction, key):
+    def step(velocity, kick):
+        return velocity - DT * friction * velocity + kick, None
+
+    kicks = KICK * DT ** 0.5 * jax.random.normal(key, (STEPS,))
+    velocity, _ = jax.lax.scan(step, START, kicks)
+    return velocity
 
 
 def energy(friction, key):
-    """Energy at the end of one run."""
-    def step(speed, kick):
-        return speed - DT * friction * speed + kick, None
-
-    kicks = KICK * DT ** 0.5 * jax.random.normal(key, (STEPS,))
-    speed, _ = jax.lax.scan(step, START, kicks)
-    return speed ** 2
+    """The squared velocity at the end of one run."""
+    return final_velocity(friction, key) ** 2
 
 
 def exact(friction):
-    """The average over all possible runs, known for this simple case."""
+    """The expectation of `energy`."""
     a = (1 - DT * friction) ** 2
     return START ** 2 * a ** STEPS + KICK ** 2 * DT * (1 - a ** STEPS) / (1 - a)
 
@@ -71,14 +97,14 @@ print("exact energy   %.4f" % exact(1.0))
 print("exact gradient %.4f" % truth)
 
 # %% [markdown]
-# For this example we know the answer. In real life we don't, and have to find the reference ourselves.
+# In most applications there is no exact result, and the finite difference has to serve as the reference. Here we know the exact result and can see how good this reference is.
 #
-# ## Trap 1: rounding
+# ## The choice of the step
 #
-# Let's first look at a function without noise.
+# We begin without randomness, and apply the finite difference to the function `exact`.
 #
-# ::: exercise Exercise 1: finite differences
-# Write the central finite difference as a function.
+# ::: exercise Exercise 1: Central finite difference
+# Write a function that returns the central finite difference of `f` at the point `x` with step `h`.
 # :::
 
 # %% exercise
@@ -90,31 +116,31 @@ def finite_difference(f, x, h):
     # END
 
 # %% check
-check("slope of x² at 3", finite_difference(lambda x: x ** 2, 3.0, 0.1), 6.0)
-check("slope of a constant", finite_difference(lambda x: 1.0, 3.0, 0.1), 0.0)
+check("derivative of x² at 3", finite_difference(lambda x: x ** 2, 3.0, 0.1), 6.0)
+check("derivative of a constant", finite_difference(lambda x: 1.0, 3.0, 0.1), 0.0)
 
 # %% hint
-# Mind the brackets around `2 * h`.
+# The function `f` is called twice. The denominator is the distance between the two points.
 
 # %% [markdown]
-# How small should $h$ be? You might think: as small as possible.
+# Figure 4.1 shows how the error of this approximation depends on the step.
 
-# %% figure
-hs = np.geomspace(1e-7, 1, 60)
-off = [abs(finite_difference(exact, jnp.float32(1.0), jnp.float32(h)) - truth) for h in hs]
+# %% figure Error of the central finite difference for the derivative of the exact energy, in 32-bit arithmetic, as a function of the step $h$. Round-off dominates on the left and truncation on the right.
+hs = np.geomspace(1e-7, 0.9, 60)
+error = [abs(finite_difference(exact, jnp.float32(1.0), jnp.float32(h)) - truth) for h in hs]
 fig, ax = plt.subplots()
-ax.loglog(hs, np.maximum(off, 1e-6), color=BLUE)
-ax.set(xlabel="step h", ylabel="error")
-ax.text(1.5e-7, 2e-3, "rounding", color=INK)
-ax.text(0.12, 2e-3, "too far\naway", color=INK)
+ax.loglog(hs, np.maximum(error, 1e-6), color=BLUE)
+ax.set(xlabel="step h", ylabel="absolute error")
+ax.text(1.5e-7, 2e-3, "round-off", color=INK)
+ax.text(0.12, 2e-3, "truncation", color=INK)
 plt.show()
 
 # %% [markdown]
-# If $h$ is too large, we measure the slope over too long a stretch. If it is too small, the two values are almost equal, and their difference is lost in **rounding**. With JAX's usual 32-bit numbers, that happens early. A good start is $h \approx 0.01$ times the size of the parameter. Then try another $h$: the answer should stay the same.
+# On the right the error grows as $h^2$, as expected from the Taylor expansion. On the left it grows irregularly as $h$ decreases, until both values of $f$ are rounded to the same number. The error is smallest for steps between about 0.002 and 0.01, in agreement with our estimate. We use $h = 0.01$ from now on.
 #
-# ## Trap 2: noise
+# ## Common random numbers
 #
-# Now the real simulation. We average over many runs, and compare the two sides.
+# We now turn to the random simulation. The next cell estimates the energy at $\gamma + h$ and at $\gamma - h$ by the sample mean of 1,000 runs each, with different random numbers for the two sides. It repeats the finite difference for three different keys.
 
 # %%
 def average(friction, key, runs=1000):
@@ -129,12 +155,18 @@ for seed in range(3):
 print("exact:             %7.3f" % truth)
 
 # %% [markdown]
-# Useless! The two sides use different random kicks. The noise of the averages is small, but we divide it by $2h$, which makes it 50 times larger.
+# The three estimates differ from each other by more than the value that they are meant to determine. Each sample mean has a standard error of only about 0.0075, but the division by $2h = 0.02$ multiplies it by 50.
 #
-# The cure is one of the most useful tricks in this course: use **the same random numbers on both sides**. Then most of the noise cancels.
+# The remedy is to use the same random numbers on both sides. Let $X_+$ and $X_-$ be the results of a run at $\gamma + h$ and at $\gamma - h$. The variance of their difference is
 #
-# ::: exercise Exercise 2: the same random numbers
-# Write the finite difference for a single run, with the same key on both sides.
+# $$
+# \mathrm{Var}[X_+ - X_-] = \mathrm{Var}[X_+] + \mathrm{Var}[X_-] - 2\,\mathrm{Cov}[X_+, X_-].
+# $$
+#
+# With independent random numbers the covariance is zero. If both runs use the same random numbers, their results are almost identical, and the covariance nearly cancels the other two terms. This technique is known as **common random numbers**.
+#
+# ::: exercise Exercise 2: Common random numbers
+# Write a function that returns the central finite difference of `energy` for a single run, with the same `key` at `friction + h` and `friction - h`.
 # :::
 
 # %% exercise
@@ -147,43 +179,41 @@ def paired_difference(friction, key, h=0.01):
 
 # %% check
 one = jax.random.key(5)
-check("one run", paired_difference(1.0, one), jax.grad(energy)(1.0, one), tol=0.02)
+check("the derivative of one run", paired_difference(1.0, one), jax.grad(energy)(1.0, one), tol=0.02)
 
 # %% hint
-# `energy(friction, key)` is one run. A key always gives the same numbers, so you only have to pass the same one twice.
+# The call `energy(friction, key)` performs one run. Since a key always produces the same random numbers, it is sufficient to pass the same key to both calls.
 
 # %% [markdown]
-# ## Give it an error bar
-#
-# With 10,000 runs we get 10,000 differences. Their mean is our estimate, and their spread tells us how far to trust it:
-#
-# $$
-# \text{error} = \frac{\text{standard deviation}}{\sqrt{\text{number of runs}}}
-# $$
+# The next cell applies this function to 10,000 runs, and computes the sample mean and the standard error of the results. It does the same for the gradient of every run from `jax.grad`.
 
 # %%
 def estimate(derivative, runs=10_000, seed=0):
-    """Mean and error of a derivative that is computed run by run."""
+    """Sample mean and standard error of a derivative that is computed run by run."""
     keys = jax.random.split(jax.random.key(seed), runs)
     samples = jax.jit(jax.vmap(derivative, (None, 0)))(1.0, keys)
     return samples.mean(), samples.std() / runs ** 0.5
 
 
-print("same random numbers: %.4f +- %.4f" % estimate(paired_difference))
-print("JAX:                 %.4f +- %.4f" % estimate(jax.grad(energy)))
-print("exact:               %.4f" % truth)
+print("common random numbers: %.4f +- %.4f" % estimate(paired_difference))
+print("jax.grad:              %.4f +- %.4f" % estimate(jax.grad(energy)))
+print("exact:                 %.4f" % truth)
 
 # %% [markdown]
-# Now we can say something precise. Two results agree if their distance is not much larger than their errors. We measure the distance in units of the combined error, a number usually called $z$:
+# The standard error is now 0.005, and both estimates agree with the exact value within 1.4 standard errors. They agree with each other to all printed digits, because both were computed from the same 10,000 keys and have the same fluctuations.
+#
+# ## Comparing two estimates
+#
+# To make the comparison quantitative, we express the difference of two estimates $\hat a$ and $\hat b$ in units of its own standard error:
 #
 # $$
-# z = \frac{a - b}{\sqrt{\text{error}_a^2 + \text{error}_b^2}}
+# z = \frac{\hat a - \hat b}{\sqrt{s_a^2 + s_b^2}},
 # $$
 #
-# If all is well, $z$ is mostly between −2 and 2. Beyond 4, something is wrong.
+# where $s_a$ and $s_b$ are the standard errors of the two estimates. The denominator is correct if the estimates are independent, so they have to be computed from different keys. If their expectations are equal and the number of runs is large, $z$ follows approximately a standard normal distribution. It then lies between −2 and 2 in about 95% of all cases, and a value beyond 4 is so improbable that we should look for an error.
 #
-# ::: exercise Exercise 3: the check
-# Compute $z$ for two estimates, each given as (mean, error).
+# ::: exercise Exercise 3: The difference in standard errors
+# Write a function that computes $z$. The arguments `a` and `b` are pairs that contain the value of an estimate and its standard error.
 # :::
 
 # %% exercise
@@ -195,61 +225,115 @@ def z_score(a, b):
     # END
 
 # %% check
-check("two errors apart", z_score((1.0, 0.3), (0.0, 0.4)), 2.0)
+check("two standard errors apart", z_score((1.0, 0.3), (0.0, 0.4)), 2.0)
 check("equal", z_score((1.0, 0.3), (1.0, 0.4)), 0.0)
 
 # %% hint
-# `a[0]` is the mean and `a[1]` is the error. Errors add up as squares.
+# The value of an estimate is `a[0]`, and its standard error is `a[1]`. Raising a number to the power 0.5 takes the square root.
 
 # %% [markdown]
-# ## Can your check fail?
+# ## Many parameters
 #
-# A check that never complains is worthless. So we plant a mistake and see whether it is found. In this version, somebody accidentally blocked the gradient of the friction during the last 5 steps:
+# Instead of testing every parameter separately, we can change all of them together along a random direction $u$, and compare
+#
+# $$
+# \frac{L(\theta + h u) - L(\theta - h u)}{2h} \approx \nabla L \cdot u.
+# $$
+#
+# An error in a single component also appears in this comparison, but it can be small. We therefore repeat the test for several directions.
+#
+# ## Sensitivity of the test
+#
+# A test is informative only if it can detect an error of the size that matters to us. To find out how many runs this requires, we introduce a known error. In the following version of the simulation, the derivative with respect to the friction is blocked during the last 5 of the 100 steps. The function `jax.lax.stop_gradient` returns its argument unchanged but gives it the derivative zero, so the simulated energy stays the same while the gradient becomes wrong by about 9%.
 
 # %%
 def broken_energy(friction, key):
-    def step(speed, inputs):
+    def step(velocity, inputs):
         kick, i = inputs
         blocked = jax.lax.stop_gradient(friction)
         used = jnp.where(i < STEPS - 5, friction, blocked)
-        return speed - DT * used * speed + kick, None
+        return velocity - DT * used * velocity + kick, None
 
     kicks = KICK * DT ** 0.5 * jax.random.normal(key, (STEPS,))
-    speed, _ = jax.lax.scan(step, START, (kicks, jnp.arange(STEPS)))
-    return speed ** 2
+    velocity, _ = jax.lax.scan(step, START, (kicks, jnp.arange(STEPS)))
+    return velocity ** 2
 
 
-print("   runs    z of the right one    z of the broken one")
+print("   runs    z, correct gradient    z, wrong gradient")
 for runs in (100, 10_000, 200_000):
     reference = estimate(paired_difference, runs, seed=1)
-    right = estimate(jax.grad(energy), runs, seed=2)
+    correct = estimate(jax.grad(energy), runs, seed=2)
     wrong = estimate(jax.grad(broken_energy), runs, seed=2)
-    print(f"{runs:7,} {z_score(right, reference):15.1f} {z_score(wrong, reference):22.1f}")
+    print(f"{runs:7,} {z_score(correct, reference):17.1f} {z_score(wrong, reference):22.1f}")
 
 # %% [markdown]
-# With 100 runs, the broken gradient passes. The check only finds it once there are enough runs. So "it agrees" always means "it agrees **within the errors**". Look at the size of the errors, and ask what mistake you would still miss.
+# With 100 runs the wrong gradient passes the test. With 10,000 runs it is almost 6 standard errors away from the reference, and with 200,000 runs more than 20, whereas the correct gradient remains within one. Agreement in such a test therefore only excludes errors that are large compared with the standard error, and a test should always be reported together with its standard error.
 #
-# ## The recipe
+# ## Simulations with jumps
 #
-# 1. Compute the finite difference with **the same random numbers** on both sides.
-# 2. Try **two values of h**. They should agree.
-# 3. Give both numbers an **error bar**, and compute $z$.
-# 4. Make sure the errors are small enough to find a mistake you care about.
-# 5. If it fails, check the reference too. It may be the finite difference that is wrong.
-#
-# ## Go deeper
+# Common random numbers work well here because the energy of a run is a smooth function of the friction. If the simulation contains a decision, the same test can give a misleading result. As an example, we ask for the probability that the final velocity exceeds 0.5. A single run returns 1 or 0, depending on whether it does. The expectation of this result is the desired probability, which follows from the fact that $v_T$ is normally distributed.
 
-# %% deeper What a wrong gradient looks like
-# | What you see | Common reason | Chapter |
+# %%
+def exceeds(friction, key):
+    """1 if the final velocity is above 0.5, and 0 if not."""
+    return jnp.where(final_velocity(friction, key) > 0.5, 1.0, 0.0)
+
+
+def exact_probability(friction):
+    b = 1 - DT * friction
+    variance = KICK ** 2 * DT * (1 - b ** (2 * STEPS)) / (1 - b ** 2)
+    return jax.scipy.stats.norm.cdf((START * b ** STEPS - 0.5) / variance ** 0.5)
+
+
+paired = lambda friction, key: (exceeds(friction + h, key) - exceeds(friction - h, key)) / (2 * h)
+for runs in (10, 100, 10_000, 100_000):
+    print(f"{runs:7,} runs: finite difference %6.3f +- %.3f   jax.grad %.3f +- %.3f"
+          % (*estimate(paired, runs, seed=1), *estimate(jax.grad(exceeds), runs, seed=1)))
+print("exact: %.3f" % jax.grad(exact_probability)(1.0))
+
+# %% [markdown]
+# The result of `jax.grad` is exactly zero and wrong, as we expect from chapter 2. With 10 runs, however, the finite difference is also exactly zero, with a standard error of zero, and appears to confirm it. With 100 runs the finite difference is one standard error away from zero, which is still no evidence of an error. Only the larger samples reveal the discrepancy.
+#
+# The reason is that a small change of the friction leaves the decision unchanged in almost every run, and the difference is then zero. The outcome changes in a fraction of only about $2h \times 0.59 \approx 1\%$ of the runs, and each of these contributes $\pm 1/(2h) = \pm 50$. The finite difference is still correct on average, but its variance grows as $1/h$, and a small sample may contain no contributing run at all. For 10 runs this happens in about 9 out of 10 cases.
+#
+# ::: warning
+# For a simulation with decisions, thresholds or integers, a finite difference with common random numbers can confirm a wrong gradient of zero. Never test such a simulation with a few runs. Use a larger step, and increase the number of runs until many of the individual differences are different from zero.
+# :::
+#
+# ## Summary of the procedure
+#
+# The following steps form the test that the remaining chapters use.
+#
+# 1. Compute the finite difference with common random numbers, along a random direction if there are many parameters.
+# 2. Repeat it with a second step $h$ to make sure that truncation and round-off are small.
+# 3. Compute the standard errors of the finite difference and of the gradient from independent keys, and the difference $z$.
+# 4. Make sure that the standard error is small compared with the errors that you need to detect. If the simulation has jumps, also make sure that enough runs contribute to the finite difference.
+# 5. If the two disagree, examine both of them, since the finite difference may also be at fault.
+#
+# ## Further topics
+
+# %% deeper Common symptoms of a wrong gradient
+# The following table lists typical observations, their most frequent causes, and the chapters in which they are treated.
+#
+# | Observation | Frequent cause | Chapters |
 # |---|---|---|
-# | exactly 0 | a hard decision, an integer, rounding | 6 |
-# | a bit off, for any number of runs | a missing term, a relaxation, a biased loss | 6, 8, 9 |
-# | wildly different each time | a probability close to 0, a long chain, chaos | 7, 10 |
-# | `nan` | a square root or division at 0, also in a branch that isn't used | 15 |
-# | right on small tests only | an overflow, too few slots | 15 |
+# | exactly zero | a jump, an integer, a random choice, or a lookup in a table | 5 to 9 |
+# | a systematic deviation that remains for any number of runs | a missing term, a relaxation, or a nonlinear function of a sample mean | 7 to 9 |
+# | very large fluctuations between runs | the score of a rare event, a sum over many random choices, or chaos | 6, 10 |
+# | `nan` | a square root or a division at 0, even in a branch that is not selected | 15 |
+# | correct in small tests only | more entries than an array of fixed size can hold | 15 |
 
-# %% deeper Can we use fewer runs?
-# Use the same keys for the finite difference and for JAX, and compute $z$ from the differences run by run. Then the noise of the runs cancels too, and even a tiny mistake shows up after a few runs. This works as long as nothing in the simulation jumps. Try it with `broken_energy`.
+# %% deeper Testing with fewer runs
+# If the finite difference and the gradient are computed from the same keys, we can subtract them run by run. Their common fluctuations cancel, and a small error becomes visible after far fewer runs. For `broken_energy`, 100 runs give a mean difference of $0.034 \pm 0.005$. For the correct gradient the difference is only about $10^{-4}$.
+#
+# This remaining difference is the truncation error. It does not decrease with the number of runs, so $z$ would become large even for a correct gradient, and the mean difference has to be compared with the truncation error instead. The method is not suitable for simulations with jumps.
 
-# %% deeper When everything is smooth
-# For functions without noise and jumps, JAX has a ready-made test: `jax.test_util.check_grads(f, (x,), order=1)`. It compares forward mode, reverse mode and finite differences. Turn on 64 bits for it.
+# %% deeper Functions without randomness
+# For a smooth function without randomness, JAX provides a ready-made test. After `from jax.test_util import check_grads`, the call `check_grads(f, (x,), order=1)` compares forward mode, reverse mode and finite differences. Double precision should be enabled for this test (chapter 3).
+
+# %% [markdown]
+# ## References
+#
+# - J. Hückelheim et al. (2023). *Understanding Automatic Differentiation Pitfalls*. [arXiv:2305.07546](https://arxiv.org/abs/2305.07546). Cases in which automatic differentiation gives an unexpected result.
+# - N. J. Higham (2002). *Accuracy and Stability of Numerical Algorithms*, 2nd ed. SIAM. [doi:10.1137/1.9780898718027](https://doi.org/10.1137/1.9780898718027). The standard reference on round-off errors.
+# - P. Glasserman (2003). *Monte Carlo Methods in Financial Engineering*. Springer. [doi:10.1007/978-0-387-21617-1](https://doi.org/10.1007/978-0-387-21617-1). Treats finite differences with common random numbers together with the estimators of chapters 5 and 6.

@@ -1,72 +1,72 @@
 # title: What is differentiable simulation?
 # number: 1
-# summary: Functions, their derivatives, and what they are good for
+# summary: Simulations as functions, and when their derivatives exist
 # time: 45 minutes
 # needs: nothing
 # hardware: CPU
 # part: Foundations
 
 # %% [markdown]
-# A simulation answers the question *what happens if...?* You choose the settings, it gives you the result.
+# A simulation takes a set of parameters and computes an outcome. From a launch velocity it computes a trajectory, from reaction rates a concentration, from the shape of a lens an image. A **differentiable simulation** also computes how that outcome changes under a small change of each parameter. With this information we can work backwards from an observed or desired outcome to the parameters that produce it.
 #
-# A **differentiable simulation** also tells you how the result changes when you change each setting a little. This chapter explains in general what that means, what it is good for, and for which kinds of functions it is easy or hard. Then you use it once, on a small example.
+# Whether such derivatives exist, and whether a computer can find them, depends on what kind of function the simulation evaluates. This chapter describes what the derivatives mean, what they are used for, and which properties of a simulation make them easy or hard to obtain. At the end we solve a small problem completely, and find the throw that brings a ball to a given point.
 
 # %% setup
 
 # %% [markdown]
-# ## A simulation is a function
+# ## A simulation as a function
 #
-# However complicated it is, a simulation takes parameters $\theta$ and returns a result $y$:
+# However complicated it is inside, a simulation takes parameters $\theta$ and returns a result $y$:
 #
 # $$
 # y = f(\theta), \qquad \theta = (\theta_1, \dots, \theta_n), \qquad y = (y_1, \dots, y_m).
 # $$
 #
-# The parameters can be physical constants, a starting state, a shape, or the weights of a neural network. The result can be a single number, an image, or a whole history.
+# The parameters may be physical constants, an initial state, a shape, or the weights of a neural network. The result may be a single number, an image, or the full history of a system.
 #
-# Inside, $f$ is a **chain** of simpler functions, each working on the result of the one before:
+# The program evaluates $f$ as a composition of simpler functions, each acting on the result of the one before:
 #
 # $$
 # f = f_K \circ \dots \circ f_2 \circ f_1.
 # $$
 #
-# A common case is a simulation in time. The state $x$ holds everything we need to know at one moment, and the same step is repeated: $x_{t+1} = \text{step}(x_t, \theta)$.
+# Evolution in time is the most common case. The *state* $x_t$ contains everything needed to continue the simulation from time $t$, and the same function advances it at every step, $x_{t+1} = \text{step}(x_t, \theta)$. This structure matters because the chain rule lets us differentiate a composition one factor at a time.
 #
-# ## What the derivative tells you
+# ## The derivative
 #
-# Change the parameters by a small $\Delta\theta$. If $f$ is smooth, the result changes in proportion:
+# Suppose that we change the parameters by a small amount $\Delta\theta$. If $f$ is smooth, the result changes to first order by
 #
 # $$
-# f(\theta + \Delta\theta) \approx f(\theta) + J\,\Delta\theta, \qquad J_{ij} = \frac{\partial y_i}{\partial \theta_j}.
+# f(\theta + \Delta\theta) - f(\theta) \approx J\,\Delta\theta, \qquad J_{ij} = \frac{\partial y_i}{\partial \theta_j}.
 # $$
 #
-# The matrix $J$ is called the **Jacobian**. It has one row per result and one column per parameter. So the derivative replaces a complicated simulation by a simple, linear one, which is valid close to $\theta$.
+# The matrix $J$ is the **Jacobian** of the simulation, with one row per result and one column per parameter. Close to $\theta$, it replaces the simulation by a linear function, which is much easier to analyse, to invert and to optimise.
 #
-# If the result is a **single number** $L$, only one row is left. This is the **gradient** $\nabla L$. It points in the direction in which $L$ grows fastest.
+# If the result is a single number $L$, the Jacobian has only one row, and its entries form the **gradient** $\nabla L$. The gradient points in the direction in which $L$ increases fastest.
 #
-# A simulation is called **differentiable** if we can get these derivatives from the program itself.
+# We call a simulation differentiable if these derivatives can be computed from the program itself, without deriving them by hand.
 #
-# ## What it is good for
+# ## Uses of the derivative
 #
-# | Question | What you do with the derivative | Chapters |
-# |---|---|---|
-# | **Sensitivity:** which parameters matter? | read it directly | 2 |
-# | **Inverse problem:** which parameters explain my data? | follow it to the best fit | 11 to 13 |
-# | **Uncertainty:** how well do I know them? | turn it into error bars | 14 |
-# | **Design and control:** which settings give the best result? | follow it to the best design | 9, 11 |
-# | **Learning:** can a neural network do one part? | train the network *through* the simulation | same method as in 11 |
+# Some questions are answered by the Jacobian directly. In a *sensitivity analysis* we ask which parameters have a noticeable effect on the result, and its columns tell us (chapter 2). In *uncertainty estimation* we ask how precisely a measurement determines the parameters. That depends on how strongly the predicted data respond to them, which is again a statement about $J$ (chapter 14).
 #
-# Three of these are **optimisation**, and they all have the same form. We write down a **loss** $L(\theta)$, one number that says how far we are from what we want, and make it small. The simplest way is **gradient descent**, with a small number $\eta$, the *learning rate*:
+# Other questions lead to an optimisation. In an *inverse problem* we look for the parameters that explain a set of data (chapters 11 to 13). In *design* and *control* we look for the parameters that give the best performance (chapters 9 and 11). We may also replace a poorly known part of a simulation by a neural network and *train* it so that the whole simulation agrees with observations. In all of these we define a **loss** $L(\theta)$, a single number that measures how far the result is from what we want, and search for its minimum.
+#
+# These uses are older than the name. Derivatives of simulations have long been computed for aerodynamic design (Giles and Pierce, 2000) and for imaging the interior of the Earth (Plessix, 2006), and Newbury et al. (2024) review the simulators that now offer them. What has changed is that the derivatives no longer have to be programmed by hand, because they can be generated from the code of the simulation.
+#
+# The simplest algorithm for finding the minimum is **gradient descent**, which repeatedly takes a small step against the gradient:
 #
 # $$
 # \theta \leftarrow \theta - \eta\,\nabla L(\theta).
 # $$
 #
-# ## Classes of functions
+# The step size $\eta$ is called the *learning rate*.
 #
-# Can every simulation be differentiated? That depends on what kind of function it is. Here are six kinds you will meet, each as a function of one parameter:
+# ## Which simulations can be differentiated?
+#
+# The derivative above was defined for a smooth function, and many simulations are not smooth. Figure 1.1 shows six kinds of behaviour that occur in practice, each as a function of one parameter.
 
-# %% figure
+# %% figure Six kinds of behaviour, each shown as the result of a simulation against one parameter. In the panel for a random simulation, the thin line is one result per parameter value and the thick line is the expected result.
 t = jnp.linspace(0, 1, 500)
 noise = jax.random.normal(jax.random.key(0), (500,))
 chaos = 0.5 * jnp.ones(500)
@@ -74,16 +74,16 @@ for _ in range(40):
     chaos = (3.7 + 0.1 * t) * chaos * (1 - chaos)
 kinds = {
     "smooth": 0.5 + 0.4 * jnp.sin(6 * t),
-    "a kink": jnp.maximum(0.15, 1.6 * t - 0.6),
-    "a jump": jnp.where(t > 0.55, 0.85, 0.15),
-    "whole numbers": jnp.floor(6 * t) / 6,
+    "with a kink": jnp.maximum(0.15, 1.6 * t - 0.6),
+    "with a jump": jnp.where(t > 0.55, 0.85, 0.15),
+    "integer": jnp.floor(6 * t) / 6,
     "random": 0.2 + 0.6 * t ** 2 + 0.09 * noise,
     "chaotic": chaos,
 }
 fig, axes = plt.subplots(2, 3, figsize=(7.2, 3.6), sharex=True, sharey=True)
 for ax, (name, y) in zip(axes.ravel(), kinds.items()):
-    if name in ("a jump", "whole numbers"):
-        y = jnp.where(jnp.abs(jnp.diff(y, append=y[-1])) > 0.05, jnp.nan, y)      # don't draw the jumps
+    if name in ("with a jump", "integer"):
+        y = jnp.where(jnp.abs(jnp.diff(y, append=y[-1])) > 0.05, jnp.nan, y)      # leave gaps at the jumps
     ax.plot(t, y, color=BLUE, lw=0.8 if name in ("random", "chaotic") else 2)
     if name == "random":
         ax.plot(t, 0.2 + 0.6 * t ** 2, color=ORANGE)
@@ -96,47 +96,55 @@ for ax in axes[:, 0]:
 plt.show()
 
 # %% [markdown]
-# For each kind, the word *derivative* means something different:
+# The word *derivative* means something different in each case. For a random simulation it depends on what we hold fixed. If we keep the random numbers the same while the parameter changes, a single run may well have a derivative, and chapter 5 makes use of this.
 #
-# | Class | Where it appears | Its derivative |
+# | Behaviour | Where it occurs | Derivative |
 # |---|---|---|
 # | **Smooth** | motion, fields, most formulas | exists everywhere |
-# | **Continuous, with kinks** | contact, friction, `max`, `abs` | exists except at single points; rarely a problem |
-# | **With jumps** | thresholds, hits, `if` | zero between the jumps, and undefined at them |
-# | **Whole numbers** | counts, choices, bins | zero, or not defined at all: there is nothing between 2 and 3 |
-# | **Random** | noise, decays, collisions | meaningless for scattered results; we want that of the **average** |
-# | **Chaotic** | weather, many bodies, turbulence | exists, but is so large that it is useless |
+# | **Kinks** | elastic contact, `max`, `abs` | exists except at isolated points, which rarely matter in practice |
+# | **Jumps** | thresholds, rigid impacts, stick-slip friction, `if` | zero between the jumps, undefined at them |
+# | **Integers** | counts, choices, bins | zero as long as the integer stays the same, undefined where it changes |
+# | **Random** | noise, decays, scattering | undefined if every run draws new random numbers; the *average* result may have one |
+# | **Chaotic** | weather, many-body dynamics, turbulence | exists, but is usually too large to be of use |
 #
-# Two more classes look smooth from outside, and are special because of how they are computed:
+# Two further cases can look smooth in such a plot, but need attention because of the way they are computed. The first is an integral over a region that depends on the parameter,
 #
-# | Class | Form | Difficulty |
-# |---|---|---|
-# | **Integrals** over a region | $y = \int_{\text{region}(\theta)} f\,dx$ | the region itself can move |
-# | **Implicit functions** | $y$ solves $g(y, \theta) = 0$ | there is only a solver, no formula |
+# $$
+# y(\theta) = \int_{\Omega(\theta)} q(x, \theta)\,dx,
+# $$
 #
-# ## Three rules for chains
+# where moving the boundary of $\Omega$ changes the result even if $q$ stays the same at every point. The second is a quantity defined implicitly, as the solution $y$ of an equation $F(y, \theta) = 0$. There is then no formula to differentiate, only an algorithm that finds $y$.
 #
-# A real simulation is a chain of pieces from different classes. Three rules help you to judge the whole:
+# ## Combining the parts
 #
-# 1. **Smooth pieces give a smooth chain.** This is the chain rule, and chapter 2 is about it.
-# 2. **One bad piece is enough.** If a single step in the chain has slope zero, everything before it is cut off.
-# 3. **Averaging can repair it.** The average over random inputs is often smooth, although each single run jumps. Whether a coin shows heads is a jump; the *chance* of heads is a smooth number.
+# A real simulation combines parts of several kinds, and we have to judge the composition as a whole. If every part is smooth, so is the whole, and the chain rule gives its derivative as a product of the derivatives of the parts. Chapter 2 explains how a computer evaluates this product.
 #
-# The third rule is the key to Part 2. A useful derivative often does exist, but not for a single run, and the computer doesn't find it by itself. So the first question is always: **which class is my function, and the derivative of what do I want?**
+# The same product shows how a single unsuitable part can spoil the result. A threshold in the middle of the program has slope zero, so it contributes a factor of zero. Any parameter that acts only through that threshold then appears to have no effect at all, however smooth the rest of the program may be.
 #
-# ## Example: throw a ball
+# The average over many runs can still have a useful derivative. The outcome of a coin toss is either heads or tails, but the *probability* of heads is a number that can vary smoothly with the way the coin is made. In the same way, the average of a simulation over its random inputs is often a smooth function of the parameters, although every individual run jumps.
 #
-# Now a complete inverse problem, from the smooth class. You throw a ball to a friend. It should be at a certain point after 2 seconds. Gravity pulls it down, the air slows it, and a wind blows from the side. There is no simple formula for its path, so we simulate it in small time steps.
+# Most of Part 2 is built on this observation. A useful derivative often exists, but it belongs to the average and not to any single run, and differentiating the runs one by one does not find it. Before differentiating a simulation, we should therefore ask what kind of function it is, and which quantity we want the derivative of.
 #
-# Don't worry about the code yet. What matters is its shape: **settings go in, a result comes out.**
+# ## Example: throwing a ball
+#
+# We end the chapter with a complete inverse problem from the smooth class. A ball is thrown from the origin with initial velocity $\mathbf{v}_0$, and we look for the velocity that brings it to a target point $\mathbf{x}^*$ after 2 seconds. The ball is subject to gravity $\mathbf{g}$ and to a drag force that grows with the square of its speed relative to the air. The air moves with a horizontal wind velocity $\mathbf{w}$, so
+#
+# $$
+# \frac{d\mathbf{x}}{dt} = \mathbf{v}, \qquad
+# \frac{d\mathbf{v}}{dt} = \mathbf{g} - k\,\lvert\mathbf{v} - \mathbf{w}\rvert\,(\mathbf{v} - \mathbf{w}),
+# $$
+#
+# with $k = 0.03$ per metre and a head wind of 4 m/s. These equations have no simple closed solution, and we integrate them in 200 time steps of 0.01 s. The state consists of the position and the velocity.
+#
+# The details of the code can wait until chapter 3. For now it is enough to see that `throw` is a function in the sense of the first section. It takes the initial velocity and returns the trajectory.
 
 # %%
 def throw(velocity, wind=-4.0, dt=0.01, steps=200):
-    """Path of a ball thrown from (0, 0) with a velocity in m/s."""
+    """Trajectory of a ball thrown from (0, 0) with the given initial velocity (m/s)."""
     def step(state, _):
         position, velocity = state
-        air = velocity - jnp.array([wind, 0.0])
-        drag = -0.03 * jnp.sqrt(jnp.sum(air ** 2)) * air
+        relative = velocity - jnp.array([wind, 0.0])
+        drag = -0.03 * jnp.sqrt(jnp.sum(relative ** 2)) * relative
         velocity = velocity + dt * (jnp.array([0.0, -9.8]) + drag)
         position = position + dt * velocity
         return (position, velocity), position
@@ -146,18 +154,24 @@ def throw(velocity, wind=-4.0, dt=0.01, steps=200):
 
 target = jnp.array([15.0, 3.0])
 first_try = jnp.array([8.0, 8.0])
-print("after 2 seconds the ball is at", throw(first_try)[-1])
-print("it should be at               ", target)
+print("position after 2 seconds:", throw(first_try)[-1])
+print("target:                  ", target)
 
 # %% [markdown]
-# Not quite. How should we change the throw?
+# With an initial velocity of 8 m/s in both directions, the ball ends 5.4 m short of the target and 7.6 m too low.
 #
-# ## How wrong are we?
+# ## The loss function
 #
-# We need a loss. A good choice here is the squared distance to the target.
+# To improve on this throw systematically, we need a loss that measures how far the ball is from the target. We use the squared distance,
 #
-# ::: exercise Exercise 1: the loss
-# Compute the squared distance between the end of the path and the target.
+# $$
+# L(\mathbf{v}_0) = \lvert \mathbf{x}(2\,\text{s}) - \mathbf{x}^* \rvert^2 .
+# $$
+#
+# The distance itself has its minimum at the same place, but it has a kink there, whereas its square is smooth everywhere.
+#
+# ::: exercise Exercise 1: The loss
+# Complete the function that returns $L$ for a given initial velocity. The array `end` contains the coordinates of the ball after 2 seconds, and `target` contains those of $\mathbf{x}^*$.
 # :::
 
 # %% exercise
@@ -173,14 +187,14 @@ def loss(velocity):
 check("loss of the first try", loss(first_try), jnp.sum((throw(first_try)[-1] - target) ** 2))
 
 # %% hint
-# `end` and `target` each have two numbers, x and y. Subtract, square, and add up with `jnp.sum`.
+# The squared distance is the sum of the squared differences of the two coordinates. `jnp.sum` adds the elements of an array.
 
 # %% [markdown]
-# ## Try everything?
+# ## Grid search and its cost
 #
-# We could try many throws and keep the best one. With two settings we can even draw the result as a map. Each point is one throw, and the colour shows how far off it is.
+# With only two parameters we can evaluate the loss on a grid and look at the result as a map. The next cell computes 60 values of each velocity component, and therefore 3,600 trajectories. The function `jax.vmap` evaluates the loss for all of them in one call (chapter 3).
 
-# %% figure
+# %% figure Distance between the ball and the target after 2 seconds, as a function of the two components of the initial velocity. Each point of the map requires one simulation.
 vx, vy = jnp.meshgrid(jnp.linspace(4, 24, 60), jnp.linspace(4, 24, 60))
 grid = jnp.stack([vx.ravel(), vy.ravel()], 1)
 losses = jax.vmap(loss)(grid)
@@ -188,7 +202,7 @@ losses = jax.vmap(loss)(grid)
 
 def draw_map(ax):
     image = ax.contourf(vx, vy, jnp.sqrt(losses).reshape(vx.shape), 20, cmap="Blues")
-    ax.set(xlabel="velocity to the side (m/s)", ylabel="velocity upwards (m/s)")
+    ax.set(xlabel="horizontal velocity (m/s)", ylabel="vertical velocity (m/s)")
     ax.grid(False)
     return image
 
@@ -200,23 +214,21 @@ ax.annotate("first try", first_try, (5, 7), textcoords="offset points", color=IN
 plt.show()
 
 # %% [markdown]
-# That took 3,600 throws, and it only works because there are two settings. With 60 values for each of 10 settings we would need $60^{10}$ runs, far more than any computer can do. Real problems can have thousands of settings.
+# Figure 1.2 shows a single minimum near 14 m/s in both directions. A search of this kind is simple and reliable, but its cost grows exponentially with the number of parameters. With 60 values for each of 10 parameters we would need $60^{10} \approx 6 \times 10^{17}$ simulations, which take about 19,000 years at one microsecond each. Many problems of practical interest have thousands of parameters.
 #
-# ## Ask for the direction
+# ## Gradient descent
 #
-# Instead of trying everything, we ask the simulation: **if I change each setting a little, what happens to the loss?** In JAX, one line gives us this gradient:
+# The gradient avoids this exhaustive search, because it tells us from the current point in which direction the loss decreases. In JAX, the function `jax.grad` takes a function that returns a single number, and returns a new function that computes its gradient.
 
 # %%
 gradient = jax.grad(loss)(first_try)
 print("gradient", gradient)
 
 # %% [markdown]
-# Both numbers are negative: increasing either velocity makes the loss smaller. So the gradient points uphill, towards a larger loss, and we should go the other way.
+# Both components are negative, so the loss decreases if either velocity is increased. This agrees with our observation that the ball falls short and ends too low. The vertical component is almost twice as large as the horizontal one, and the first step will therefore mainly raise the throw.
 #
-# Now gradient descent: take a small step, ask again, and repeat.
-#
-# ::: exercise Exercise 2: follow the gradient
-# Write one step. Move `velocity` against its gradient, by `rate` times the gradient.
+# ::: exercise Exercise 2: One step of gradient descent
+# Complete the function that performs one step $\mathbf{v}_0 \leftarrow \mathbf{v}_0 - \eta\,\nabla L(\mathbf{v}_0)$ and returns the new velocity. The argument `rate` is the learning rate $\eta$.
 # :::
 
 # %% exercise
@@ -233,9 +245,12 @@ check("one step makes the loss smaller", loss(improve(first_try)) < loss(first_t
 check("no step at rate 0", improve(first_try, 0.0), first_try)
 
 # %% hint
-# The gradient points to where the loss grows. "Against it" means a minus sign.
+# The gradient points in the direction in which the loss increases, and we want to go the opposite way.
 
-# %% figure
+# %% [markdown]
+# Repeating this step 25 times gives the search path in Figure 1.3.
+
+# %% figure Gradient descent for the initial velocity. Left: the 25 steps of the search on the map of Figure 1.2. Right: the trajectories of the first and the last throw.
 path = [first_try]
 for _ in range(25):
     path.append(improve(path[-1]))
@@ -244,39 +259,38 @@ path = jnp.stack(path)
 fig, axes = plt.subplots(1, 2, figsize=(7.2, 3.3))
 draw_map(axes[0])
 axes[0].plot(*path.T, "o-", color=ORANGE, ms=4, lw=1.2)
-axes[0].set_title("the search")
-for velocity, color, name in ((path[0], GREY, "first try"), (path[-1], ORANGE, "last try")):
+for velocity, color, name in ((path[0], GREY, "first throw"), (path[-1], ORANGE, "last throw")):
     axes[1].plot(*throw(velocity).T, color=color, label=name)
 axes[1].plot(*target, "x", color=INK, ms=9, mew=2, label="target")
-axes[1].set(xlabel="x (m)", ylabel="y (m)", title="the throws")
+axes[1].set(xlabel="x (m)", ylabel="y (m)")
 axes[1].legend()
 plt.show()
-print("distance after 25 steps: %.4f m" % loss(path[-1]) ** 0.5)
+print("distance to the target after 25 steps: %.3f m" % loss(path[-1]) ** 0.5)
 
 # %% [markdown]
-# With 25 steps we hit the target. And the cost hardly depends on the number of settings: JAX gives us the gradient for all of them together, for about the price of a few runs. That is why the method also works with thousands of settings.
+# After 25 steps the distance to the target has decreased from 9.3 m to about 4 cm, and further steps reduce it further.
 #
-# ## Where the course goes
+# The grid search needed 3,600 simulations. Gradient descent needed 25 gradients, each of which costs a few times as much as one simulation. As chapter 2 explains, this factor does not depend on the number of parameters, so the same method can be applied to simulations with thousands of them, although it may then need more steps.
 #
-# This example was friendly: the path of the ball is smooth in both settings. For the other classes, the gradient can be zero, wrong or too expensive, often without any warning.
+# ## Overview of the course
 #
-# | Your function | Chapter |
-# |---|---|
-# | is **smooth** | [2](02_autodiff.ipynb) to 4: how the computer finds the gradient, and how to check it |
-# | is **random** | 5, 6 and 8 |
-# | has **jumps** or **whole numbers** | 6 and 7 |
-# | is an **integral** with a moving region | 9 |
-# | is **implicit** or **chaotic** | 10 |
+# This example was an easy one, because the trajectory is a smooth function of the initial velocity. For the other classes, the gradient that a computer returns can be zero, wrong or too expensive, often without any warning.
 #
-# Part 3 then uses gradients for fits and error bars, and Part 4 makes everything fast enough for large problems.
+# The remaining chapters of Part 1 stay with the smooth case. They explain how a computer finds the gradient ([chapter 2](02_autodiff.ipynb)), how to write simulations in JAX ([chapter 3](03_jax.ipynb)), and how to test a gradient ([chapter 4](04_checking.ipynb)). Part 2 is organised by the classes of this chapter. Random simulations are treated in chapters 5, 6 and 8, jumps and integers in chapters 6 and 7, integrals over moving regions in chapter 9, and implicit functions and chaotic systems in chapter 10. Part 3 uses gradients to fit parameters and to estimate their uncertainties, and the last two parts are concerned with large and unusual problems.
 #
-# ## Go deeper
+# ## Further topics
 
-# %% deeper When is it not worth it?
-# - **Few settings and a fast simulation:** trying many values is simple and hard to get wrong.
-# - **The result jumps around** when you change a setting. A gradient only knows the immediate neighbourhood.
-# - **Several good answers far apart:** gradient descent finds one that is close to where you start.
-# - **You can't change the code.** Then a method that only runs the simulation is a better choice.
+# %% deeper When a gradient is not needed
+# If a simulation is fast and has only two or three parameters, a grid search is simple, hard to get wrong, and shows the whole landscape. A gradient describes only the immediate neighbourhood of a point. If the loss has several minima, gradient descent usually ends in one close to the starting point, and if it fluctuates rapidly, the gradient says little about the overall trend. In such cases it helps to start gradient descent from the best points of a coarse search. If the source code is not available, there are optimisation methods that need only the value of the loss, but their cost grows with the number of parameters.
 
-# %% deeper Try a different start or a different step
-# Start from `jnp.array([24.0, 4.0])`. Does the search still find the target? Then change `rate` to 0.01 and to 0.5. A small rate is slow. A large one overshoots, and at some point the search runs away.
+# %% deeper Other starting points and learning rates
+# Start the search from `jnp.array([24.0, 4.0])` and see whether it reaches the same velocity. Then vary the learning rate `rate` between 0.01 and 1 and predict what will happen before you run each case. Chapter 11 discusses how to choose the learning rate.
+
+# %% [markdown]
+# ## References
+#
+# - R. Newbury et al. (2024). *A Review of Differentiable Simulators*. IEEE Access 12, 97581–97604. [doi:10.1109/ACCESS.2024.3425448](https://doi.org/10.1109/ACCESS.2024.3425448). An overview of existing simulators and their applications.
+# - N. Thuerey et al. (2021). *Physics-based Deep Learning*. [arXiv:2109.05237](https://arxiv.org/abs/2109.05237). A textbook on combining simulations with neural networks.
+# - J. R. R. A. Martins and A. Ning (2021). *Engineering Design Optimization*. Cambridge University Press. [doi:10.1017/9781108980647](https://doi.org/10.1017/9781108980647). Covers derivatives and gradient-based design in depth.
+# - M. B. Giles and N. A. Pierce (2000). *An Introduction to the Adjoint Approach to Design*. Flow, Turbulence and Combustion 65, 393–415. [doi:10.1023/A:1011430410075](https://doi.org/10.1023/A:1011430410075)
+# - R.-E. Plessix (2006). *A Review of the Adjoint-State Method for Computing the Gradient of a Functional with Geophysical Applications*. Geophysical Journal International 167(2), 495–503. [doi:10.1111/j.1365-246X.2006.02978.x](https://doi.org/10.1111/j.1365-246X.2006.02978.x)

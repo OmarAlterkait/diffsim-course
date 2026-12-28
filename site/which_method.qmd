@@ -1,35 +1,39 @@
 ---
 title: Which method do I try?
-subtitle: Part 2 on one page
+subtitle: The estimators of Part 2 on one page
 ---
 
-Start at the top and take the first line that fits.
+The table is ordered by preference. For each random choice, decision or solver in your simulation, take the first line that applies.
 
-| Your situation | Try | Chapter |
+| Situation | Method | Chapter |
 |---|---|---|
-| You know the chances and can compute the average, at least for some of the choices | **Average** instead of sampling | [8](08_expected.ipynb) |
-| A continuous random number depends on the parameter | **Move the sample** | [5](05_continuous.ipynb) |
-| The parameter moves a border | **Stretch the points** with it, or add the **edge** | [9](09_edges.ipynb) |
-| A loop runs until nothing changes | Differentiate the **answer**, not the iterations | [10](10_solvers.ipynb) |
-| The parameter changes how likely something is, and you know the chances | **Score function**, with a baseline | [6](06_score_function.ipynb) |
-| A hard decision, and you want to fit something | **Straight-through** | [7](07_hard_decisions.ipynb) |
-| A hard decision, and the loss is hard to follow | **Relaxation** | [7](07_hard_decisions.ipynb) |
+| The probabilities of a random choice are known, and the sum over its outcomes is affordable | Marginalisation | [8](08_expected.ipynb) |
+| A continuous random variable depends on the parameter, and the result is continuous | Reparameterisation (pathwise gradient) | [5](05_continuous.ipynb) |
+| The parameter moves the boundary of a region | Change of variables, or sampling of the boundary term | [9](09_edges.ipynb) |
+| A solver iterates until convergence | Implicit differentiation | [10](10_solvers.ipynb) |
+| The parameter changes the probabilities of random choices, and these are known | Score function with a baseline | [6](06_score_function.ipynb) |
+| The simulation makes decisions, and the aim is a fit to data | Straight-through gradient | [7](07_hard_decisions.ipynb) |
+| The simulation makes decisions, and a smooth loss is needed | Relaxation | [7](07_hard_decisions.ipynb) |
 
-A simulation often needs several of them. Use a different one for each random choice, and check the whole.
+The methods can be combined in one simulation. After combining them, test the gradient of the whole program. The first five lines give unbiased or exact gradients. The last two are approximations.
 
-## Before you believe the result
+## Testing the result
 
-1. Compare with a finite difference that uses **the same random numbers** ([chapter 4](04_checking.ipynb)).
-2. Look at the noise. Does the error bar shrink with more runs?
-3. If the method has a temperature, change it by a factor of 3. Does the answer move?
+1. Compare the gradient with a finite difference that uses common random numbers ([chapter 4](04_checking.ipynb)).
+2. Check that the standard error decreases as $1/\sqrt{N}$ with the number of samples $N$.
+3. If the method has a temperature, change it by a factor of 3 and see whether the gradient changes systematically.
 
-## If something looks wrong
+::: {.callout-warning title="Finite differences of discontinuous simulations"}
+If the simulation makes decisions, most of the paired differences are exactly zero, and a few are of order $1/h$. A finite difference from one run, or from a few runs, is then often zero and seems to confirm a gradient that is wrongly zero. Use a larger step $h$ and many more runs, and compare the two results within their standard errors.
+:::
 
-| What you see | Look at |
+## Diagnosing a wrong gradient
+
+| Symptom | Possible causes |
 |---|---|
-| The gradient is exactly zero | a hard decision, a whole number, or a table lookup: [5](05_continuous.ipynb), [7](07_hard_decisions.ipynb), [6](06_score_function.ipynb) |
-| It is close, but never quite right | a missing edge ([9](09_edges.ipynb)), a temperature ([7](07_hard_decisions.ipynb)), a function of a noisy average ([8](08_expected.ipynb)) |
-| It is different each time | too few runs ([4](04_checking.ipynb)), or a method with much noise ([6](06_score_function.ipynb)) |
-| It is huge | a long chain of sharp decisions ([7](07_hard_decisions.ipynb)), or chaos ([10](10_solvers.ipynb)) |
-| It is `nan` | a masked square root or division ([15](15_sparse.ipynb)) |
-| JAX refuses | a `while_loop` in reverse mode ([10](10_solvers.ipynb), [16](16_uneven.ipynb)) |
+| Exactly zero | a decision, an integer or a table lookup: [5](05_continuous.ipynb), [6](06_score_function.ipynb), [7](07_hard_decisions.ipynb) |
+| Deviation that does not decrease with more samples | a missing boundary term ([9](09_edges.ipynb)), a temperature that is too large ([7](07_hard_decisions.ipynb)), a nonlinear function of a sample mean ([8](08_expected.ipynb)), a solver that has not converged ([10](10_solvers.ipynb)) |
+| Large variation between repetitions | too few samples ([4](04_checking.ipynb)), an estimator with a large variance ([6](06_score_function.ipynb)) |
+| Very large values | a long sequence of decisions at a small temperature ([7](07_hard_decisions.ipynb)), chaotic dynamics ([10](10_solvers.ipynb)) |
+| `nan` | a square root or division at zero in a masked branch ([15](15_sparse.ipynb)) |
+| Error message about reverse mode | a `while_loop` ([10](10_solvers.ipynb), [16](16_uneven.ipynb)) |

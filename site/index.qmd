@@ -1,13 +1,13 @@
 ---
 title: Differentiable simulation
-subtitle: A hands-on course in JAX, from the first gradient to large simulations
+subtitle: A course on gradients of scientific simulations, with JAX
 toc: false
-description-meta: A free, hands-on course on differentiable simulation in JAX. Learn to get the right gradient of a simulation, check it, use it, and make it fast.
+description-meta: An open course on differentiable simulation in JAX. How to obtain correct gradients of a simulation, test them, use them for fitting and uncertainty estimation, and compute them efficiently.
 ---
 
 [Start with chapter 1](01_what_is_it.ipynb){.btn .btn-primary} [Set up: Colab or your computer](setup.qmd){.btn .btn-outline-primary}
 
-A simulation tells you **what happens** for given settings. Often you need the opposite: you know what happened, or what *should* happen, and look for the settings. A differentiable simulation helps you find them. Besides the result, it tells you how the result changes with every setting, and so **which way to go**.
+Most simulations run in one direction: given the parameters, they compute the outcome. Much of scientific work asks the reverse question. We have a measurement and want the parameters that produced it, or a specification and want the design that meets it. If the simulation also supplies the derivatives of its output with respect to its parameters, we can answer such questions with gradient-based optimisation, even when there are thousands of parameters. A simulation that does this is called *differentiable*.
 
 ```{=html}
 <figure class="idea">
@@ -31,26 +31,21 @@ A simulation tells you **what happens** for given settings. Often you need the o
 </figure>
 ```
 
-The same idea is used to fit models to data, design lenses and wings, look into the ground with waves, and train neural networks together with physics. But many simulations contain random numbers, thresholds and solvers, and there a gradient can be silently wrong. This course is about **getting the right gradient, checking it, using it, and making it fast**.
+Automatic differentiation computes these derivatives from the program itself, and for a smooth simulation it needs little help. But many simulations draw random numbers, test thresholds or iterate a solver, and then the gradient it returns can be zero, or wrong, or too expensive to compute, often without any warning. This course develops methods that give useful gradients in these cases. It shows how to test a gradient before relying on it, how to use it to fit parameters and estimate their uncertainties, and how to keep the computation affordable for large problems.
 
-## Who it is for
+## Prerequisites
 
-You write or use simulations, in any field. You know Python with NumPy, calculus and a little probability. You **don't** need to know JAX or machine learning.
+The course is written for people who write or use simulations, in any field. It assumes that you can program in Python with NumPy and know calculus and basic probability. You do not need experience with JAX or machine learning. Chapter 3 introduces the parts of JAX that the later chapters use.
 
-## How it works
+## Format
 
-- Each chapter explains **one method in general**, then applies it to **one example**.
-- You fill in the key lines yourself. Every exercise **checks itself**, and has a hint and a full solution.
-- A chapter takes 30 to 60 minutes. Everything runs in the browser with [Colab](setup.qmd), or on a laptop. No GPU is needed.
+Each chapter first presents a method in general form and then works through one example in code. The key lines of the code are left for you to write. A test tells you whether your answer is correct, and every exercise has a hint and a full solution.
 
-## Where to start
+Most chapters take 45 to 60 minutes. Each one is a page to read here and a notebook to work in, either [in the browser with Colab or on your own computer](setup.qmd). None of them requires a GPU.
 
-| You | Take |
-|---|---|
-| are new to all this | chapters 1 to 7, in order |
-| have a smooth simulation, and want to fit it to data | 1 to 4, then 11 to 14 |
-| know JAX, but your gradients are zero or wrong | 2, then 5 to 10, or [Which method do I try?](which_method.qmd) |
-| have a working gradient that is too slow or too large | 15 to 18 |
+## Where to begin
+
+If the subject is new to you, read chapters 1 to 7 in order. For a smooth simulation that you want to fit to data, chapters 1 to 4 followed by 11 to 14 are enough. Readers who know JAX and have a gradient that is zero or wrong can start with chapter 2 and continue with chapters 5 to 10. The page [Which method do I try?](which_method.qmd) helps to choose among them. Chapters 15 to 18 are for simulations whose gradient is correct but takes too much time or memory.
 
 ## Chapters
 
@@ -60,38 +55,38 @@ You write or use simulations, in any field. You know Python with NumPy, calculus
 1. [What is differentiable simulation?](01_what_is_it.ipynb)
 2. [Automatic differentiation](02_autodiff.ipynb)
 3. [JAX for simulation](03_jax.ipynb)
-4. [Is my gradient right?](04_checking.ipynb)
+4. [Testing a gradient](04_checking.ipynb)
 :::
 ::: {.part}
 ### 2. Making physics differentiable
-5. [Continuous randomness](05_continuous.ipynb)
+5. [Reparameterisation](05_continuous.ipynb)
 6. [The score function](06_score_function.ipynb)
-7. [Hard decisions](07_hard_decisions.ipynb)
-8. [Expected values](08_expected.ipynb)
-9. [Moving edges](09_edges.ipynb)
-10. [Solvers](10_solvers.ipynb)
+7. [Discontinuities](07_hard_decisions.ipynb)
+8. [Marginalisation](08_expected.ipynb)
+9. [Moving boundaries](09_edges.ipynb)
+10. [Implicit differentiation](10_solvers.ipynb)
 :::
 ::: {.part}
 ### 3. Using gradients
-11. [Fitting](11_fitting.ipynb)
+11. [Gradient-based fitting](11_fitting.ipynb)
 12. [Likelihoods](12_likelihoods.ipynb)
 13. [Second-order methods](13_second_order.ipynb)
-14. [Uncertainty](14_uncertainty.ipynb)
+14. [Uncertainty estimation](14_uncertainty.ipynb)
 :::
 ::: {.part}
 ### 4. Sparsity and scale
-15. [Skip the empty parts](15_sparse.ipynb)
-16. [Uneven work](16_uneven.ipynb)
-17. [Fit in memory](17_memory.ipynb)
-18. [More devices](18_devices.ipynb)
+15. [Sparse interactions](15_sparse.ipynb)
+16. [Uneven workloads](16_uneven.ipynb)
+17. [Memory and checkpointing](17_memory.ipynb)
+18. [Multiple devices](18_devices.ipynb)
 :::
 ::: {.part}
 ### Extended cases
 19. [Uneven loops with tallymap](19_tallymap.ipynb)
-20. [Your own GPU kernel](20_kernels.ipynb)
+20. [Custom GPU kernels](20_kernels.ipynb)
 :::
 :::::
 
-## Use it and improve it
+## Licence and corrections
 
-The text is free to share and adapt with credit (CC BY 4.0), and the code is under the MIT licence. If something is wrong or unclear, please [open an issue](https://github.com/OmarAlterkait/diffsim-course/issues).
+The text may be shared and adapted with attribution (CC BY 4.0), and the code is available under the MIT licence. Please report errors and unclear passages by [opening an issue](https://github.com/OmarAlterkait/diffsim-course/issues).
