@@ -2,34 +2,30 @@
 title: Differentiable simulation
 subtitle: A course on gradients of scientific simulations, with JAX
 toc: false
+image: live/preview.jpg
 description-meta: An open course on differentiable simulation in JAX. How to obtain correct gradients of a simulation, test them, use them for fitting and uncertainty estimation, and compute them efficiently.
+include-in-header:
+  text: <script type="module" src="live/live.js"></script>
 ---
 
 [Start with chapter 1](01_what_is_it.ipynb){.btn .btn-primary} [Set up: Colab or your computer](setup.qmd){.btn .btn-outline-primary}
 
-Most simulations run in one direction: given the parameters, they compute the outcome. Much of scientific work asks the reverse question. We have a measurement and want the parameters that produced it, or a specification and want the design that meets it. If the simulation also supplies the derivatives of its output with respect to its parameters, we can answer such questions with gradient-based optimisation, even when there are thousands of parameters. A simulation that does this is called *differentiable*.
-
 ```{=html}
-<figure class="idea">
-<svg viewBox="0 0 640 290" role="img" aria-label="Five throws of a ball. Each one lands closer to the target than the one before, and the last one hits it.">
-<path class="try" d="M30,180 L32,178 L49,164 L65,152 L80,143 L94,136 L107,131 L120,128 L132,127 L144,128 L155,131 L165,135 L175,142 L185,150 L194,160 L202,172 L210,185 L217,200 L224,216 L231,234 L237,253 L241,271"/>
-<path class="try" d="M30,180 L32,178 L51,160 L69,144 L86,131 L102,121 L117,112 L132,106 L145,102 L158,101 L170,101 L182,103 L193,107 L204,112 L214,120 L223,129 L232,140 L240,153 L248,167 L256,182 L263,199 L268,216"/>
-<path class="try" d="M30,180 L32,178 L53,157 L73,139 L91,124 L108,112 L124,102 L140,94 L154,89 L168,85 L181,84 L194,84 L205,87 L217,91 L227,97 L238,105 L247,115 L256,126 L265,139 L273,153 L281,169 L287,185"/>
-<path class="try" d="M30,180 L32,178 L56,154 L78,134 L98,117 L117,103 L135,91 L151,82 L167,74 L182,69 L196,66 L210,65 L223,66 L235,69 L247,74 L258,81 L268,89 L278,99 L288,111 L296,124 L305,139 L312,153"/>
-<path class="hit" d="M30,180 L33,177 L61,151 L87,129 L111,109 L133,93 L154,79 L174,68 L192,59 L210,52 L226,48 L242,45 L256,45 L271,46 L284,50 L297,55 L309,62 L320,71 L331,81 L341,93 L351,107 L359,120"/>
-<circle class="start" cx="30" cy="180" r="5"/>
-<circle class="goal" cx="360" cy="120" r="9"/>
-<text x="376" y="125">target</text>
-<text x="8" y="204">start</text>
-<text class="quiet" x="250" y="274">first try</text>
-<text class="step" x="450" y="60">1. simulate</text>
-<text class="step" x="450" y="92">2. compare with the target</text>
-<text class="step" x="450" y="124">3. ask for the gradient</text>
-<text class="step" x="450" y="156">4. improve, and repeat</text>
-</svg>
-<figcaption>Throwing a ball in the wind, from chapter 1. Each new throw follows the gradient of the simulation.</figcaption>
+<div class="live-pair">
+<figure class="live" data-live="ink">
+<div class="live-stage"><canvas aria-hidden="true"></canvas><img src="live/ink.webp" width="960" height="800" alt="Coloured ink in a dark fluid, drawn out into the symbol for a partial derivative."><div class="live-bar"></div>
+<details class="live-info"><summary aria-label="About this figure: Ink in a fluid" title="About this figure">!</summary><div><p><b>Ink in a fluid.</b> Every shape begins as a round drop in a fluid at rest. The fluid is stirred twelve times, and a simulation computes how it flows and carries the ink along. The unknowns are the stirrings, 1.6 million numbers in total. We start without any stirring, simulate, compare the final ink with the wanted shape, and change all the numbers along the gradient of the difference. What you see is the result of 3,000 such steps. The flow cannot make a hole in the drop, so every ring has a thin seam where its ends meet.</p><p><a href="https://github.com/OmarAlterkait/diffsim-course/blob/main/tools/live/ink.py">See the code</a></p></div></details></div>
+<figcaption>Ink in a fluid</figcaption>
 </figure>
+<figure class="live" data-live="glass">
+<div class="live-stage"><canvas aria-hidden="true"></canvas><img src="live/glass.webp" width="960" height="800" alt="Light passes through a glass plate with a gently rippled face and draws a bright knot of fine lines on a screen."><div class="live-bar"></div>
+<details class="live-info"><summary aria-label="About this figure: Light through glass" title="About this figure">!</summary><div><p><b>Light through glass.</b> Parallel light passes through a glass plate and falls on a screen. The unknowns are the heights of one face of the plate, at about 65,000 points. A simulation refracts a million rays at this face, and the gradient of the difference between the light on the screen and the wanted picture says how to change every height. Each plate took 4,000 steps, and its relief is less than 4% of its width. Between two pictures the figure blends one plate into the next.</p><p><a href="https://github.com/OmarAlterkait/diffsim-course/blob/main/tools/live/glass.py">See the code</a></p></div></details></div>
+<figcaption>Light through glass</figcaption>
+</figure>
+</div>
 ```
+
+Most simulations run in one direction: given the parameters, they compute the outcome. Much of scientific work asks the reverse question. We have a measurement and want the parameters that produced it, or a specification and want the design that meets it. If the simulation also supplies the derivatives of its output with respect to its parameters, we can answer such questions with gradient-based optimisation, even when there are thousands of parameters. A simulation that does this is called *differentiable*.
 
 Automatic differentiation computes these derivatives from the program itself, and for a smooth simulation it needs little help. But many simulations draw random numbers, test thresholds or iterate a solver, and then the gradient it returns can be zero, or wrong, or too expensive to compute, often without any warning. This course develops methods that give useful gradients in these cases. It shows how to test a gradient before relying on it, how to use it to fit parameters and estimate their uncertainties, and how to keep the computation affordable for large problems.
 
@@ -49,43 +45,7 @@ If the subject is new to you, read chapters 1 to 7 in order. For a smooth simula
 
 ## Chapters
 
-::::: {.parts}
-::: {.part}
-### 1. Foundations
-1. [What is differentiable simulation?](01_what_is_it.ipynb)
-2. [Automatic differentiation](02_autodiff.ipynb)
-3. [JAX for simulation](03_jax.ipynb)
-4. [Testing a gradient](04_checking.ipynb)
-:::
-::: {.part}
-### 2. Making physics differentiable
-5. [Reparameterisation](05_continuous.ipynb)
-6. [The score function](06_score_function.ipynb)
-7. [Discontinuities](07_hard_decisions.ipynb)
-8. [Marginalisation](08_expected.ipynb)
-9. [Moving boundaries](09_edges.ipynb)
-10. [Implicit differentiation](10_solvers.ipynb)
-:::
-::: {.part}
-### 3. Using gradients
-11. [Gradient-based fitting](11_fitting.ipynb)
-12. [Likelihoods](12_likelihoods.ipynb)
-13. [Second-order methods](13_second_order.ipynb)
-14. [Uncertainty estimation](14_uncertainty.ipynb)
-:::
-::: {.part}
-### 4. Sparsity and scale
-15. [Sparse interactions](15_sparse.ipynb)
-16. [Uneven workloads](16_uneven.ipynb)
-17. [Memory and checkpointing](17_memory.ipynb)
-18. [Multiple devices](18_devices.ipynb)
-:::
-::: {.part}
-### Extended cases
-19. [Uneven loops with tallymap](19_tallymap.ipynb)
-20. [Custom GPU kernels](20_kernels.ipynb)
-:::
-:::::
+{{chapters}}
 
 ## Licence and corrections
 

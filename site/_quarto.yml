@@ -2,7 +2,7 @@
 course-repo: OmarAlterkait/diffsim-course
 project:
   type: book
-  resources: [notebooks]
+  resources: [notebooks, live]
 book:
   title: Differentiable simulation
   chapters:

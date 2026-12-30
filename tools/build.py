@@ -205,6 +205,19 @@ def make(chapter, cache):
     return info, cells, nbformat.read(done, 4)
 
 
+def contents(chapters):
+    """The chapter list of the front page."""
+    out = ['```{=html}\n<div class="contents">']
+    for k, part in enumerate(dict.fromkeys(i["part"] for _, i in chapters)):
+        out.append(f"<h3>{'' if part == PARTS[-1] else f'Part {k + 1}: '}{part}</h3>\n<ol>")
+        for name, i in chapters:
+            if i["part"] == part:
+                out.append(f'<li><span>{i["number"]}</span><a href="{Path(name).stem}.html">{i["title"]}</a>'
+                           f'<span class="sum">{i["summary"]}</span><span class="time">{i["time"].replace("minutes", "min")}</span></li>')
+        out.append("</ol>")
+    return "\n".join(out + ["</div>\n```"])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("out", type=Path)
@@ -235,6 +248,8 @@ def main():
         nbformat.write(notebook(info, cells, web=False), source / "notebooks" / name)
         nbformat.write(notebook(info, cells, web=True, run=run), source / name)
         listed.append((info["part"], name))
+    index = source / "index.qmd"
+    index.write_text(index.read_text().replace("{{chapters}}", contents([(c.name, i) for c, (i, _, _) in zip(chapters, made)])))
     (source / "notebook-requirements.txt").rename(source / "notebooks/requirements.txt")
     with zipfile.ZipFile(source / "notebooks/diffsim-course.zip", "w", zipfile.ZIP_DEFLATED) as pack:
         for file in sorted((source / "notebooks").iterdir()):
